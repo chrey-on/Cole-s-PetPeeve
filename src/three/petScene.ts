@@ -88,8 +88,8 @@ export class PetSceneManager {
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
     this.camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 40);
-    this.camera.position.set(0, 0.95, 2.95);
-    this.camera.lookAt(0, 0.34, 0);
+    this.camera.position.set(0, 1.48, 3.0);
+    this.camera.lookAt(0, 0.22, -0.35);
 
     this.renderer = new THREE.WebGLRenderer({
       alpha: true,
@@ -244,13 +244,34 @@ export class PetSceneManager {
     }
   }
 
+  public clampToScreen = (localX: number, localZ: number): { x: number; z: number } => {
+    const scale = Math.max(0.4, this.dogsRoot.scale.x || 1);
+    const clampedZ = THREE.MathUtils.clamp(localZ, -2.6, 1.15);
+    const worldZ = clampedZ * scale;
+    const dist = Math.max(0.9, this.camera.position.z - worldZ);
+    const vHalf = Math.tan(THREE.MathUtils.degToRad(this.camera.fov / 2)) * dist;
+    const hHalf = vHalf * Math.max(0.4, this.camera.aspect);
+    const safeWorldX = Math.max(0.16, hHalf - 0.28 * scale);
+    const safeLocalX = safeWorldX / scale;
+    return {
+      x: THREE.MathUtils.clamp(localX, -safeLocalX, safeLocalX),
+      z: clampedZ
+    };
+  };
+
   public getDebugState() {
-    const dogs: Record<string, { x: number; z: number; state: string }> = {};
+    const dogs: Record<string, { x: number; z: number; state: string; ndcX: number; ndcY: number }> = {};
     for (const [id, ctrl] of this.dogs) {
+      const wp = this.dogsRoot.localToWorld(
+        new THREE.Vector3(ctrl.root.position.x, ctrl.root.position.y + 0.35, ctrl.root.position.z)
+      );
+      wp.project(this.camera);
       dogs[id] = {
         x: Number(ctrl.root.position.x.toFixed(2)),
         z: Number(ctrl.root.position.z.toFixed(2)),
-        state: ctrl.state
+        state: ctrl.state,
+        ndcX: Number(wp.x.toFixed(2)),
+        ndcY: Number(wp.y.toFixed(2))
       };
     }
     const munchingCount = this.activeTreats.filter((t) => Boolean(t.eaterId)).length;
@@ -410,28 +431,30 @@ export class PetSceneManager {
     }
 
     const floorHits = this.raycaster.intersectObject(this.floorPlane, false);
+    let targetPt: { x: number; z: number };
     if (floorHits.length > 0) {
       const localPt = this.dogsRoot.worldToLocal(floorHits[0].point.clone());
-      const clampedZ = THREE.MathUtils.clamp(localPt.z, -3.2, 1.35);
-      const maxX = Math.min(2.5, Math.max(0.65, (2.95 - clampedZ) * 0.42));
-      const clampedX = THREE.MathUtils.clamp(localPt.x, -maxX, maxX);
+      targetPt = this.clampToScreen(localPt.x, localPt.z);
+    } else {
+      // Tap above horizon near top of screen -> walk to farthest visible depth at tap's horizontal ratio
+      targetPt = this.clampToScreen(ndc.x * 1.4, -2.6);
+    }
 
-      this.callbacks.onFx({
-        type: 'ripple',
-        x: clientX - rect.left,
-        y: clientY - rect.top
-      });
+    this.callbacks.onFx({
+      type: 'ripple',
+      x: clientX - rect.left,
+      y: clientY - rect.top
+    });
 
-      const targetDog =
-        this.activeSquad === 'all'
-          ? this.dogs.get('sunny')
-          : this.dogs.get(this.activeSquad);
-      targetDog?.walkTo(clampedX, clampedZ);
+    const targetDog =
+      this.activeSquad === 'all'
+        ? this.dogs.get('sunny')
+        : this.dogs.get(this.activeSquad);
+    targetDog?.walkTo(targetPt.x, targetPt.z);
 
-      if (this.activeSquad === 'all') {
-        this.dogs.get('mochi')?.walkTo(clampedX - 0.5, clampedZ + 0.16);
-        this.dogs.get('bruno')?.walkTo(clampedX + 0.5, clampedZ + 0.16);
-      }
+    if (this.activeSquad === 'all') {
+      this.dogs.get('mochi')?.walkTo(targetPt.x - 0.5, targetPt.z + 0.16);
+      this.dogs.get('bruno')?.walkTo(targetPt.x + 0.5, targetPt.z + 0.16);
     }
   }
 
@@ -459,7 +482,7 @@ export class PetSceneManager {
     const loaded: BreedId[] = [];
     for (const breed of BREED_LIST) {
       const rig = buildToonPuppy(breed, this.gradientMap);
-      const ctrl = new DogController(breed, rig, this.gradientMap);
+      const ctrl = new DogController(breed, rig, this.gradientMap, this.clampToScreen);
       ctrl.setAccessory(this.activeAccessory);
       this.dogs.set(breed.id, ctrl);
       this.dogsRoot.add(ctrl.root);

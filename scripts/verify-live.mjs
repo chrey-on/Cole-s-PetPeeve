@@ -117,20 +117,42 @@ try {
     throw new Error(`Expected love points >= 1 after tapping dog, got: ${loveAfterPet}`);
   }
 
-  // Test expanded full-screen walk: far back-left & close front-right
-  await page.mouse.click(35, 230);
-  await page.waitForFunction(() => window.__PETPEEVE_DEBUG__().dogs.sunny.z <= -0.7, {
+  // Test full-screen top, bottom, and edge taps + strict in-screen clamping
+  await page.mouse.click(160, 125);
+  await page.waitForFunction(() => window.__PETPEEVE_DEBUG__().dogs.sunny.z <= -1.1, {
     timeout: 6000
   });
-  const farWalk = await page.evaluate(() => window.__PETPEEVE_DEBUG__().dogs.sunny);
-  console.log('Sunny far walk pos:', farWalk);
+  const topWalk = await page.evaluate(() => window.__PETPEEVE_DEBUG__().dogs.sunny);
+  console.log('Sunny top-tap pos:', topWalk);
+  if (Math.abs(topWalk.ndcX) > 0.88) {
+    throw new Error(`Sunny went off-screen on top tap: ndcX=${topWalk.ndcX}`);
+  }
 
-  await page.mouse.click(280, 410);
-  await page.waitForFunction(() => window.__PETPEEVE_DEBUG__().dogs.sunny.z >= 0.35, {
+  await page.mouse.click(160, 415);
+  await page.waitForFunction(() => window.__PETPEEVE_DEBUG__().dogs.sunny.z >= 0.4, {
     timeout: 6000
   });
-  const nearWalk = await page.evaluate(() => window.__PETPEEVE_DEBUG__().dogs.sunny);
-  console.log('Sunny near walk pos:', nearWalk);
+  const bottomWalk = await page.evaluate(() => window.__PETPEEVE_DEBUG__().dogs.sunny);
+  console.log('Sunny bottom-tap pos:', bottomWalk);
+  if (Math.abs(bottomWalk.ndcX) > 0.88) {
+    throw new Error(`Sunny went off-screen on bottom tap: ndcX=${bottomWalk.ndcX}`);
+  }
+
+  await page.mouse.click(10, 300);
+  await page.waitForTimeout(900);
+  const leftEdge = await page.evaluate(() => window.__PETPEEVE_DEBUG__().dogs.sunny);
+  console.log('Sunny left-edge clamped pos:', leftEdge);
+  if (Math.abs(leftEdge.ndcX) > 0.9) {
+    throw new Error(`Sunny clipped past left edge: ndcX=${leftEdge.ndcX}`);
+  }
+
+  await page.mouse.click(310, 300);
+  await page.waitForTimeout(1100);
+  const rightEdge = await page.evaluate(() => window.__PETPEEVE_DEBUG__().dogs.sunny);
+  console.log('Sunny right-edge clamped pos:', rightEdge);
+  if (Math.abs(rightEdge.ndcX) > 0.9) {
+    throw new Error(`Sunny clipped past right edge: ndcX=${rightEdge.ndcX}`);
+  }
 
   // 2. Sunny on Live Camera
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-02-livecam-sunny.png') });

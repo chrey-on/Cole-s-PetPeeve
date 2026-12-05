@@ -23,6 +23,7 @@ export class DogController {
   private accessoryGroup: THREE.Group | null = null;
   private heldMouthToy: THREE.Object3D | null = null;
   private readonly gradientMap: THREE.DataTexture;
+  private readonly clampTarget: (x: number, z: number) => { x: number; z: number };
 
   public state: DogBehaviorState = 'roam';
   public targetX = 0;
@@ -43,13 +44,20 @@ export class DogController {
   constructor(
     breed: DogBreedConfig,
     rig: ToonPuppyRig,
-    gradientMap: THREE.DataTexture
+    gradientMap: THREE.DataTexture,
+    clampTarget?: (x: number, z: number) => { x: number; z: number }
   ) {
     this.breed = breed;
     this.rig = rig;
     this.root = rig.root;
     this.hitProxy = rig.hitProxy;
     this.gradientMap = gradientMap;
+    this.clampTarget =
+      clampTarget ||
+      ((x, z) => ({
+        x: THREE.MathUtils.clamp(x, -1.2, 1.2),
+        z: THREE.MathUtils.clamp(z, -2.6, 1.15)
+      }));
   }
 
   public setAccessory(accId: AccessoryId): void {
@@ -62,22 +70,25 @@ export class DogController {
   }
 
   public walkTo(x: number, z: number): void {
-    this.targetX = THREE.MathUtils.clamp(x, -2.5, 2.5);
-    this.targetZ = THREE.MathUtils.clamp(z, -3.2, 1.35);
+    const p = this.clampTarget(x, z);
+    this.targetX = p.x;
+    this.targetZ = p.z;
     this.state = 'walk';
     this.stateTimer = 4.5;
   }
 
   public chaseTo(x: number, z: number): void {
-    this.targetX = THREE.MathUtils.clamp(x, -2.5, 2.5);
-    this.targetZ = THREE.MathUtils.clamp(z, -3.2, 1.35);
+    const p = this.clampTarget(x, z);
+    this.targetX = p.x;
+    this.targetZ = p.z;
     this.state = 'chase';
     this.stateTimer = 5.0;
   }
 
   public escortTo(x: number, z: number): void {
-    this.targetX = THREE.MathUtils.clamp(x, -2.5, 2.5);
-    this.targetZ = THREE.MathUtils.clamp(z, -3.2, 1.35);
+    const p = this.clampTarget(x, z);
+    this.targetX = p.x;
+    this.targetZ = p.z;
     this.state = 'walk';
     this.stateTimer = 4.0;
   }
@@ -89,8 +100,9 @@ export class DogController {
     this.rig.mouthAttach.add(toyMesh);
     this.heldMouthToy = toyMesh;
 
-    this.targetX = THREE.MathUtils.clamp(dropX, -1.6, 1.6);
-    this.targetZ = THREE.MathUtils.clamp(dropZ, -0.6, 1.2);
+    const p = this.clampTarget(dropX, dropZ);
+    this.targetX = p.x;
+    this.targetZ = p.z;
     this.state = 'retrieve';
     this.stateTimer = 5.0;
   }
@@ -133,8 +145,9 @@ export class DogController {
   }
 
   public triggerPose(slotX = 0, slotZ = 0.22, tiltDir = 1): void {
-    this.targetX = slotX;
-    this.targetZ = slotZ;
+    const p = this.clampTarget(slotX, slotZ);
+    this.targetX = p.x;
+    this.targetZ = p.z;
     this.poseTiltDir = tiltDir;
     this.state = 'pose';
     this.stateTimer = 4.4;
@@ -177,8 +190,12 @@ export class DogController {
       const speed =
         this.state === 'chase' ? 1.45 : this.state === 'retrieve' ? 1.05 : 0.72;
       const step = Math.min(dist, speed * dt);
-      this.root.position.x += (dx / dist) * step;
-      this.root.position.z += (dz / dist) * step;
+      const nextPos = this.clampTarget(
+        this.root.position.x + (dx / dist) * step,
+        this.root.position.z + (dz / dist) * step
+      );
+      this.root.position.x = nextPos.x;
+      this.root.position.z = nextPos.z;
 
       const desiredYaw = Math.atan2(dx, dz);
       let diff = desiredYaw - this.root.rotation.y;
@@ -314,8 +331,9 @@ export class DogController {
   private pickNextMood(): void {
     const roll = Math.random();
     if (roll < 0.45) {
-      this.targetX = (Math.random() - 0.5) * 2.4;
-      this.targetZ = -1.4 + Math.random() * 2.1;
+      const p = this.clampTarget((Math.random() - 0.5) * 1.4, -1.6 + Math.random() * 2.3);
+      this.targetX = p.x;
+      this.targetZ = p.z;
       this.state = 'roam';
       this.stateTimer = 4.2;
     } else if (roll < 0.72) {

@@ -165,20 +165,24 @@ try {
   await page.getByLabel('Dog Size').fill('1');
   await page.getByLabel('Floor Height').fill('0');
 
-  // 5. All 3 Squad + Crown + Ghibli Day + Toss Ball / Treat / Whistle Pose
+  // 5. All 3 Squad + Crown + Ghibli Day + Whistle Pose + Toss Treat + Toss Ball
   await page.getByRole('button', { name: 'All 3' }).click();
   await page.getByRole('button', { name: 'Hats' }).click();
   await page.getByRole('button', { name: 'Crown' }).click();
   await page.getByRole('button', { name: 'Filters' }).click();
   await page.getByRole('button', { name: 'Ghibli Day' }).click();
   await page.getByRole('button', { name: 'Toys' }).click();
-  await page.getByRole('button', { name: 'Toss Treat' }).click();
-  await page.waitForTimeout(200);
   await page.getByRole('button', { name: 'Whistle Pose' }).click();
-  await page.waitForTimeout(200);
-  await page.getByRole('button', { name: 'Toss Ball' }).click();
-  await page.waitForTimeout(550);
+  await page.waitForTimeout(750);
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-05-all3-squad.png') });
+
+  await page.getByRole('button', { name: 'Toss Treat' }).click();
+  await page.waitForTimeout(750);
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-09-all3-treats.png') });
+
+  await page.getByRole('button', { name: 'Toss Ball' }).click();
+  await page.waitForTimeout(950);
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-10-ball-retrieve.png') });
 
   // Close drawer & Snap Polaroid Photo
   await page.getByRole('button', { name: 'Toys' }).click();

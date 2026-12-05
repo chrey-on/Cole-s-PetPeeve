@@ -19,6 +19,7 @@ export interface ToonPuppyRig {
   tongueGroup: THREE.Group;
   headAttach: THREE.Group;
   neckAttach: THREE.Group;
+  mouthAttach: THREE.Group;
   hitProxy: THREE.Mesh;
 }
 
@@ -318,6 +319,10 @@ export function buildToonPuppy(
   neckAttach.position.set(0, 0.11, 0.15);
   bodyPivot.add(neckAttach);
 
+  const mouthAttach = new THREE.Group();
+  mouthAttach.position.set(0, -0.082, 0.245);
+  headPivot.add(mouthAttach);
+
   return {
     root,
     bodyPivot,
@@ -335,6 +340,7 @@ export function buildToonPuppy(
     tongueGroup,
     headAttach,
     neckAttach,
+    mouthAttach,
     hitProxy
   };
 }

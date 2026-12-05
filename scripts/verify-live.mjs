@@ -117,9 +117,20 @@ try {
     throw new Error(`Expected love points >= 1 after tapping dog, got: ${loveAfterPet}`);
   }
 
-  // Test tap-to-walk on floor
-  await page.mouse.click(72, 390);
-  await page.waitForTimeout(300);
+  // Test expanded full-screen walk: far back-left & close front-right
+  await page.mouse.click(35, 230);
+  await page.waitForFunction(() => window.__PETPEEVE_DEBUG__().dogs.sunny.z <= -0.7, {
+    timeout: 6000
+  });
+  const farWalk = await page.evaluate(() => window.__PETPEEVE_DEBUG__().dogs.sunny);
+  console.log('Sunny far walk pos:', farWalk);
+
+  await page.mouse.click(280, 410);
+  await page.waitForFunction(() => window.__PETPEEVE_DEBUG__().dogs.sunny.z >= 0.35, {
+    timeout: 6000
+  });
+  const nearWalk = await page.evaluate(() => window.__PETPEEVE_DEBUG__().dogs.sunny);
+  console.log('Sunny near walk pos:', nearWalk);
 
   // 2. Sunny on Live Camera
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-02-livecam-sunny.png') });
@@ -177,12 +188,22 @@ try {
   await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-05-all3-squad.png') });
 
   await page.getByRole('button', { name: 'Toss Treat' }).click();
-  await page.waitForTimeout(750);
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-09-all3-treats.png') });
+  await page.waitForFunction(() => window.__PETPEEVE_DEBUG__().munchingCount >= 1, { timeout: 6000 });
+  await page.waitForTimeout(200);
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-12-treat-munching.png') });
+  console.log('Treat munching verified:', await page.evaluate(() => window.__PETPEEVE_DEBUG__()));
 
   await page.getByRole('button', { name: 'Toss Ball' }).click();
-  await page.waitForTimeout(950);
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-10-ball-retrieve.png') });
+  await page.waitForFunction(() => window.__PETPEEVE_DEBUG__().ballPhase === 'carried', { timeout: 7000 });
+  await page.waitForTimeout(250);
+  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-11-ball-in-mouth.png') });
+  console.log('Ball carried in mouth verified:', await page.evaluate(() => window.__PETPEEVE_DEBUG__()));
+
+  await page.waitForFunction(
+    () => ['dropped', null].includes(window.__PETPEEVE_DEBUG__().ballPhase),
+    { timeout: 7000 }
+  );
+  console.log('Ball returned and dropped verified!');
 
   // Close drawer & Snap Polaroid Photo
   await page.getByRole('button', { name: 'Toys' }).click();

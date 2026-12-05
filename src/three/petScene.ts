@@ -113,11 +113,11 @@ export class PetSceneManager {
     this.dirLight.castShadow = true;
     this.dirLight.shadow.mapSize.set(1024, 1024);
     this.dirLight.shadow.camera.near = 0.5;
-    this.dirLight.shadow.camera.far = 14;
-    this.dirLight.shadow.camera.left = -2.4;
-    this.dirLight.shadow.camera.right = 2.4;
-    this.dirLight.shadow.camera.top = 2.4;
-    this.dirLight.shadow.camera.bottom = -2.4;
+    this.dirLight.shadow.camera.far = 16;
+    this.dirLight.shadow.camera.left = -4.5;
+    this.dirLight.shadow.camera.right = 4.5;
+    this.dirLight.shadow.camera.top = 4.5;
+    this.dirLight.shadow.camera.bottom = -4.5;
     this.dirLight.shadow.bias = -0.0005;
     this.scene.add(this.dirLight);
 
@@ -128,8 +128,8 @@ export class PetSceneManager {
     this.worldGroup = new THREE.Group();
     this.scene.add(this.worldGroup);
 
-    // Completely invisible shadow-catching floor plane
-    const floorGeo = new THREE.PlaneGeometry(14, 14);
+    // Completely invisible shadow-catching floor plane (24x24 covers full camera depth)
+    const floorGeo = new THREE.PlaneGeometry(24, 24);
     const floorMat = new THREE.ShadowMaterial({ opacity: 0.3 });
     this.floorPlane = new THREE.Mesh(floorGeo, floorMat);
     this.floorPlane.rotation.x = -Math.PI / 2;
@@ -244,26 +244,75 @@ export class PetSceneManager {
     }
   }
 
+  public getDebugState() {
+    const dogs: Record<string, { x: number; z: number; state: string }> = {};
+    for (const [id, ctrl] of this.dogs) {
+      dogs[id] = {
+        x: Number(ctrl.root.position.x.toFixed(2)),
+        z: Number(ctrl.root.position.z.toFixed(2)),
+        state: ctrl.state
+      };
+    }
+    const munchingCount = this.activeTreats.filter((t) => Boolean(t.eaterId)).length;
+    return {
+      ballPhase: this.activeBall ? this.activeBall.phase : null,
+      munchingCount,
+      dogs
+    };
+  }
+
+  private createBoneMesh(): THREE.Group {
+    const bone = new THREE.Group();
+    const bar = createOutlinedToonMesh(
+      new THREE.CapsuleGeometry(0.032, 0.11, 6, 10),
+      '#f59e0b',
+      this.gradientMap,
+      1.12
+    );
+    bar.rotation.z = Math.PI / 2;
+    bone.add(bar);
+
+    const knobGeo = new THREE.SphereGeometry(0.036, 10, 8);
+    const offsets: [number, number][] = [
+      [-0.072, 0.024],
+      [-0.072, -0.024],
+      [0.072, 0.024],
+      [0.072, -0.024]
+    ];
+    for (const [kx, kz] of offsets) {
+      const knob = createOutlinedToonMesh(knobGeo, '#fbbf24', this.gradientMap, 1.12);
+      knob.position.set(kx, 0, kz);
+      bone.add(knob);
+    }
+    bone.scale.setScalar(1.2);
+    return bone;
+  }
+
   public tossToy(type: 'ball' | 'treat'): void {
     this.clearActiveToys();
 
     if (type === 'ball') {
       const mesh = createOutlinedToonMesh(
-        new THREE.SphereGeometry(0.08, 16, 14),
+        new THREE.SphereGeometry(0.095, 18, 14),
         '#bef264',
         this.gradientMap,
         1.1
       );
-      const targetX = (Math.random() - 0.5) * 0.9;
-      const targetZ = -0.35 - Math.random() * 0.35;
-      mesh.position.set(0, 0.78, 1.25);
+      const targetX = (Math.random() - 0.5) * 1.2;
+      const targetZ = -0.9 - Math.random() * 0.45;
+      const startY = 0.78;
+      const startZ = 1.35;
+      const vy = 2.0;
+      const flightTime = (vy + Math.sqrt(vy * vy + 2 * 6.8 * (startY - 0.08))) / 6.8;
+
+      mesh.position.set(0, startY, startZ);
       this.dogsRoot.add(mesh);
 
       this.activeBall = {
         mesh,
-        vx: (targetX - 0) / 0.55,
-        vy: 2.0,
-        vz: (targetZ - 1.25) / 0.55,
+        vx: (targetX - 0) / flightTime,
+        vy,
+        vz: (targetZ - startZ) / flightTime,
         landed: false,
         phase: 'thrown',
         carrierId: null,
@@ -272,8 +321,8 @@ export class PetSceneManager {
 
       const offsets: Record<BreedId, [number, number]> = {
         sunny: [0, 0],
-        mochi: [-0.36, 0.16],
-        bruno: [0.36, 0.16]
+        mochi: [-0.38, 0.2],
+        bruno: [0.38, 0.2]
       };
       for (const [id, ctrl] of this.dogs) {
         if (ctrl.root.visible) {
@@ -284,41 +333,38 @@ export class PetSceneManager {
       return;
     }
 
-    // Toss Treat: 1 crunchy bone per visible puppy in a clean fan!
+    // Toss Treat: 1 chunky bone per visible puppy in a clean fan!
     const visibleEntries: [BreedId, DogController][] = [];
     for (const entry of this.dogs) {
       if (entry[1].root.visible) visibleEntries.push(entry);
     }
 
     const fanSpots: Record<BreedId, [number, number]> = {
-      mochi: [-0.55, 0.15],
-      sunny: [0, 0.28],
-      bruno: [0.55, 0.15]
+      mochi: [-0.58, 0.2],
+      sunny: [0, 0.34],
+      bruno: [0.58, 0.2]
     };
 
     visibleEntries.forEach(([id, ctrl], idx) => {
-      const mesh = createOutlinedToonMesh(
-        new THREE.CapsuleGeometry(0.032, 0.08, 6, 10),
-        '#f59e0b',
-        this.gradientMap,
-        1.12
-      );
-      mesh.rotation.z = Math.PI / 2;
-
+      const mesh = this.createBoneMesh();
       const [tx, tz] =
         visibleEntries.length === 1
-          ? [(Math.random() - 0.5) * 0.7, (Math.random() - 0.5) * 0.5 + 0.1]
+          ? [(Math.random() - 0.5) * 0.85, -0.15 + Math.random() * 0.45]
           : fanSpots[id];
 
-      const startX = (idx - (visibleEntries.length - 1) / 2) * 0.2;
-      mesh.position.set(startX, 0.78, 1.25);
+      const startX = (idx - (visibleEntries.length - 1) / 2) * 0.24;
+      const startY = 0.78;
+      const startZ = 1.3;
+      const vy = 1.95;
+      const flightTime = (vy + Math.sqrt(vy * vy + 2 * 6.8 * (startY - 0.06))) / 6.8;
+      mesh.position.set(startX, startY, startZ);
       this.dogsRoot.add(mesh);
 
       this.activeTreats.push({
         mesh,
-        vx: (tx - startX) / 0.5,
-        vy: 1.95,
-        vz: (tz - 1.25) / 0.5,
+        vx: (tx - startX) / flightTime,
+        vy,
+        vz: (tz - startZ) / flightTime,
         landed: false,
         eaterId: null,
         munchTimer: 0,
@@ -366,6 +412,10 @@ export class PetSceneManager {
     const floorHits = this.raycaster.intersectObject(this.floorPlane, false);
     if (floorHits.length > 0) {
       const localPt = this.dogsRoot.worldToLocal(floorHits[0].point.clone());
+      const clampedZ = THREE.MathUtils.clamp(localPt.z, -3.2, 1.35);
+      const maxX = Math.min(2.5, Math.max(0.65, (2.95 - clampedZ) * 0.42));
+      const clampedX = THREE.MathUtils.clamp(localPt.x, -maxX, maxX);
+
       this.callbacks.onFx({
         type: 'ripple',
         x: clientX - rect.left,
@@ -376,11 +426,11 @@ export class PetSceneManager {
         this.activeSquad === 'all'
           ? this.dogs.get('sunny')
           : this.dogs.get(this.activeSquad);
-      targetDog?.walkTo(localPt.x, localPt.z);
+      targetDog?.walkTo(clampedX, clampedZ);
 
       if (this.activeSquad === 'all') {
-        this.dogs.get('mochi')?.walkTo(localPt.x - 0.5, localPt.z + 0.16);
-        this.dogs.get('bruno')?.walkTo(localPt.x + 0.5, localPt.z + 0.16);
+        this.dogs.get('mochi')?.walkTo(clampedX - 0.5, clampedZ + 0.16);
+        this.dogs.get('bruno')?.walkTo(clampedX + 0.5, clampedZ + 0.16);
       }
     }
   }
@@ -447,19 +497,19 @@ export class PetSceneManager {
           ctrl.root.position.x - ball.mesh.position.x,
           ctrl.root.position.z - ball.mesh.position.z
         );
-        if (d < 0.28 && ball.mesh.position.y < 0.32) {
+        if (d < 0.38 && ball.mesh.position.y < 0.36) {
           // Puppy grabs the ball in its mouth and retrieves it to Cole!
           ball.phase = 'carried';
           ball.carrierId = id;
           ball.mesh.removeFromParent();
-          ctrl.startRetrieve(ball.mesh, 0, 0.45);
+          ctrl.startRetrieve(ball.mesh, 0, 0.78);
           soundEngine.playToyCatch();
 
           // Packmates escort back to Cole
           const escortSpots: Record<BreedId, [number, number]> = {
-            sunny: [0, 0.35],
-            mochi: [-0.48, 0.32],
-            bruno: [0.48, 0.32]
+            sunny: [0, 0.65],
+            mochi: [-0.55, 0.62],
+            bruno: [0.55, 0.62]
           };
           for (const [otherId, otherCtrl] of this.dogs) {
             if (otherId !== id && otherCtrl.root.visible) {
@@ -476,17 +526,17 @@ export class PetSceneManager {
         this.clearActiveToys();
         return;
       }
-      const distHome = Math.hypot(carrier.root.position.x - 0, carrier.root.position.z - 0.45);
-      if (distHome < 0.14) {
+      const distHome = Math.hypot(carrier.root.position.x - 0, carrier.root.position.z - 0.78);
+      if (distHome < 0.16) {
         // Drop ball proudly at Cole's feet!
         const released = carrier.releaseMouthToy();
         if (released) {
-          released.position.set(carrier.root.position.x, 0.25, carrier.root.position.z + 0.18);
+          released.position.set(carrier.root.position.x, 0.26, carrier.root.position.z + 0.25);
           this.dogsRoot.add(released);
         }
         ball.phase = 'dropped';
         ball.vy = 1.05;
-        ball.dropTimer = 0.85;
+        ball.dropTimer = 0.95;
         soundEngine.playBallDrop();
         this.callbacks.onToyCatch('ball');
 
@@ -538,11 +588,16 @@ export class PetSceneManager {
             ctrl.root.position.x - t.mesh.position.x,
             ctrl.root.position.z - t.mesh.position.z
           );
-          if (d < 0.28 && t.mesh.position.y < 0.25) {
+          if (d < 0.36 && t.mesh.position.y < 0.3) {
             t.eaterId = id;
-            t.munchTimer = 1.2;
+            t.munchTimer = 1.5;
             t.biteStage = 0;
-            ctrl.startMunch(1.2);
+            // Face 3/4 toward camera and place bone clearly right in front of snout
+            ctrl.root.rotation.y = id === 'mochi' ? 0.3 : id === 'bruno' ? -0.3 : 0.12;
+            const fwdX = Math.sin(ctrl.root.rotation.y) * 0.3;
+            const fwdZ = Math.cos(ctrl.root.rotation.y) * 0.3;
+            t.mesh.position.set(ctrl.root.position.x + fwdX, 0.06, ctrl.root.position.z + fwdZ);
+            ctrl.startMunch(1.5);
             soundEngine.playCrunch();
             this.emitProjectedParticles(ctrl.root.position, id, ['\u2022', '\u2726'], [
               '#f59e0b',
@@ -553,12 +608,14 @@ export class PetSceneManager {
         }
       } else {
         t.munchTimer -= dt;
-        if (t.munchTimer < 0.8 && t.biteStage === 0) {
+        if (t.munchTimer < 1.0 && t.biteStage === 0) {
           t.biteStage = 1;
-          t.mesh.scale.setScalar(0.68);
-        } else if (t.munchTimer < 0.4 && t.biteStage === 1) {
+          t.mesh.scale.setScalar(0.82);
+          soundEngine.playCrunch();
+        } else if (t.munchTimer < 0.5 && t.biteStage === 1) {
           t.biteStage = 2;
-          t.mesh.scale.setScalar(0.36);
+          t.mesh.scale.setScalar(0.48);
+          soundEngine.playCrunch();
           const eater = this.dogs.get(t.eaterId);
           if (eater) {
             this.emitProjectedParticles(eater.root.position, t.eaterId, ['\u2022', '\u2665'], [

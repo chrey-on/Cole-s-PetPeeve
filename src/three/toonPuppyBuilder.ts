@@ -34,10 +34,10 @@ export function buildToonPuppy(
 
   // Invisible hit-proxy sphere for reliable tap-to-pet raycasting
   const hitProxy = new THREE.Mesh(
-    new THREE.SphereGeometry(0.45, 10, 8),
+    new THREE.SphereGeometry(0.32, 10, 8),
     new THREE.MeshBasicMaterial({ visible: false })
   );
-  hitProxy.position.set(0, 0.42, 0);
+  hitProxy.position.set(0, 0.36, 0.06);
   root.add(hitProxy);
 
   // Body Pivot (center of plump puppy torso)
@@ -320,7 +320,7 @@ export function buildToonPuppy(
   bodyPivot.add(neckAttach);
 
   const mouthAttach = new THREE.Group();
-  mouthAttach.position.set(0, -0.082, 0.245);
+  mouthAttach.position.set(0, -0.072, 0.315);
   headPivot.add(mouthAttach);
 
   return {

@@ -62,24 +62,24 @@ export class DogController {
   }
 
   public walkTo(x: number, z: number): void {
-    this.targetX = THREE.MathUtils.clamp(x, -1.15, 1.15);
-    this.targetZ = THREE.MathUtils.clamp(z, -0.95, 0.95);
+    this.targetX = THREE.MathUtils.clamp(x, -2.5, 2.5);
+    this.targetZ = THREE.MathUtils.clamp(z, -3.2, 1.35);
     this.state = 'walk';
-    this.stateTimer = 4.0;
-  }
-
-  public chaseTo(x: number, z: number): void {
-    this.targetX = THREE.MathUtils.clamp(x, -1.2, 1.2);
-    this.targetZ = THREE.MathUtils.clamp(z, -1.0, 1.0);
-    this.state = 'chase';
     this.stateTimer = 4.5;
   }
 
+  public chaseTo(x: number, z: number): void {
+    this.targetX = THREE.MathUtils.clamp(x, -2.5, 2.5);
+    this.targetZ = THREE.MathUtils.clamp(z, -3.2, 1.35);
+    this.state = 'chase';
+    this.stateTimer = 5.0;
+  }
+
   public escortTo(x: number, z: number): void {
-    this.targetX = THREE.MathUtils.clamp(x, -1.1, 1.1);
-    this.targetZ = THREE.MathUtils.clamp(z, -0.9, 0.9);
+    this.targetX = THREE.MathUtils.clamp(x, -2.5, 2.5);
+    this.targetZ = THREE.MathUtils.clamp(z, -3.2, 1.35);
     this.state = 'walk';
-    this.stateTimer = 3.5;
+    this.stateTimer = 4.0;
   }
 
   public startRetrieve(toyMesh: THREE.Object3D, dropX: number, dropZ: number): void {
@@ -89,10 +89,10 @@ export class DogController {
     this.rig.mouthAttach.add(toyMesh);
     this.heldMouthToy = toyMesh;
 
-    this.targetX = THREE.MathUtils.clamp(dropX, -0.8, 0.8);
-    this.targetZ = THREE.MathUtils.clamp(dropZ, -0.4, 0.75);
+    this.targetX = THREE.MathUtils.clamp(dropX, -1.6, 1.6);
+    this.targetZ = THREE.MathUtils.clamp(dropZ, -0.6, 1.2);
     this.state = 'retrieve';
-    this.stateTimer = 4.2;
+    this.stateTimer = 5.0;
   }
 
   public releaseMouthToy(): THREE.Object3D | null {
@@ -314,10 +314,10 @@ export class DogController {
   private pickNextMood(): void {
     const roll = Math.random();
     if (roll < 0.45) {
-      this.targetX = (Math.random() - 0.5) * 1.3;
-      this.targetZ = (Math.random() - 0.5) * 0.9;
+      this.targetX = (Math.random() - 0.5) * 2.4;
+      this.targetZ = -1.4 + Math.random() * 2.1;
       this.state = 'roam';
-      this.stateTimer = 3.8;
+      this.stateTimer = 4.2;
     } else if (roll < 0.72) {
       this.state = 'sit';
       this.stateTimer = 2.4 + Math.random() * 1.4;

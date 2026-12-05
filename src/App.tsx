@@ -99,8 +99,13 @@ export default function App() {
         soundEngine.playToyCatch();
       },
       onReady: (loadedBreeds) => {
-        (window as unknown as { __PETPEEVE_READY__?: string[] }).__PETPEEVE_READY__ =
-          loadedBreeds;
+        (window as unknown as {
+          __PETPEEVE_READY__?: string[];
+          __PETPEEVE_DEBUG__?: () => unknown;
+        }).__PETPEEVE_READY__ = loadedBreeds;
+        (window as unknown as {
+          __PETPEEVE_DEBUG__?: () => unknown;
+        }).__PETPEEVE_DEBUG__ = () => manager.getDebugState();
       }
     });
     sceneRef.current = manager;

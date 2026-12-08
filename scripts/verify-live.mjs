@@ -66,8 +66,17 @@ try {
     if (msg.type() === 'error') errors.push(`CONSOLE_ERR: ${msg.text()}`);
   });
 
-  await page.goto('http://127.0.0.1:4194/', { waitUntil: 'networkidle' });
+  await page.goto('http://127.0.0.1:4194/?add=Bea&s=102113', { waitUntil: 'networkidle' });
   await page.getByRole('button', { name: /Open Camera/i }).waitFor({ timeout: 5000 });
+
+  // Verify short share-link import + clean URL + decoded traits
+  const shareCheck = await page.evaluate(() => ({
+    href: window.location.href,
+    besties: JSON.parse(localStorage.getItem('coles_petpeeve_besties_v1') || '[]'),
+  }));
+  if (shareCheck.href.includes('add=') || shareCheck.besties.length === 0 || shareCheck.besties[0].name !== 'Bea') {
+    throw new Error(`Short share-link import failed: ${JSON.stringify(shareCheck)}`);
+  }
 
   // Verify "You" -> "Ian" rename on Welcome modal
   const welcomeText = await page.locator('body').innerText();
@@ -127,6 +136,11 @@ try {
     throw new Error(`Camera failed to auto-recover after backgrounding: ${JSON.stringify(camRecovered)}`);
   }
 
+  // Remove imported Bestie before the 4-character Boba/Cake assertions
+  await page.getByTestId('squad-toggle-btn').click();
+  await page.getByTestId('squad-popover').getByRole('button', { name: /Bea/i }).click();
+  await page.getByTestId('squad-toggle-btn').click();
+
   // Switch to Studio Mode for crisp visual inspection of 3D characters
   await page.getByRole('button', { name: /Switch to studio backdrop/i }).click();
   await page.waitForTimeout(500);
@@ -160,21 +174,21 @@ try {
     await page.waitForTimeout(180);
   }
 
-  // 5. Held Boba Tea & Cake (NO ground prop, NO toast, 4 held props)
+  // 5. Held Boba Tea & Cake (NO ground prop, NO toast, every active character holds one)
   await page.getByRole('button', { name: /^Props$/i }).click();
   await page.getByRole('button', { name: /Boba Tea/i }).click();
   await page.waitForTimeout(450);
   const dbgBoba = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
-  if (dbgBoba.hasGroundProp || dbgBoba.heldPropCount !== 4) {
-    throw new Error(`Expected 4 held Boba props and no ground prop, got ${JSON.stringify(dbgBoba)}`);
+  if (dbgBoba.hasGroundProp || dbgBoba.heldPropCount !== dbgBoba.characters.length || dbgBoba.heldPropCount < 4) {
+    throw new Error(`Expected every active character to hold Boba and no ground prop, got ${JSON.stringify(dbgBoba)}`);
   }
   await page.screenshot({ path: `${SCREENSHOT_DIR}/v22-04-held-boba.png` });
 
   await page.getByRole('button', { name: /Cake/i }).click();
   await page.waitForTimeout(450);
   const dbgCake = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
-  if (dbgCake.hasGroundProp || dbgCake.heldPropCount !== 4) {
-    throw new Error(`Expected 4 held Cake props and no ground prop, got ${JSON.stringify(dbgCake)}`);
+  if (dbgCake.hasGroundProp || dbgCake.heldPropCount !== dbgCake.characters.length || dbgCake.heldPropCount < 4) {
+    throw new Error(`Expected every active character to hold Cake and no ground prop, got ${JSON.stringify(dbgCake)}`);
   }
   await page.screenshot({ path: `${SCREENSHOT_DIR}/v22-05-held-cake.png` });
   await page.getByRole('button', { name: /^Clear$/i }).click();

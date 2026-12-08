@@ -16,6 +16,9 @@ export interface BestieConfig {
 
 const STORAGE_KEY = 'coles_petpeeve_besties_v1';
 
+const HAIR_STYLE_LIST: BestieHairStyle[] = ['bob', 'long', 'fluffy', 'bun'];
+const OUTFIT_STYLE_LIST: BestieOutfitStyle[] = ['track', 'hoodie', 'tee', 'dress'];
+
 export const BESTIE_SKIN_TONES = [
   { label: 'Fair', hex: '#fde2c4' },
   { label: 'Warm', hex: '#f3c69f' },
@@ -144,8 +147,62 @@ export function decodeBestieShareParam(encoded: string): BestieConfig | null {
   }
 }
 
+export function decodeBestieFromSearchParams(params: URLSearchParams): BestieConfig | null {
+  const addName = params.get('add');
+  const styleCode = params.get('s');
+  if (addName && styleCode && /^[0-3][0-3][0-4][01][0-3][0-5]$/.test(styleCode)) {
+    const skinIdx = parseInt(styleCode[0], 10);
+    const hairIdx = parseInt(styleCode[1], 10);
+    const hairColIdx = parseInt(styleCode[2], 10);
+    const glassesFlag = styleCode[3] === '1';
+    const outfitIdx = parseInt(styleCode[4], 10);
+    const outfitColIdx = parseInt(styleCode[5], 10);
+    const outfitColor = BESTIE_OUTFIT_COLORS[outfitColIdx]?.hex ?? '#38bdf8';
+
+    return sanitizeBestie({
+      id: `bestie_${Date.now().toString(36)}`,
+      name: addName,
+      skinTone: BESTIE_SKIN_TONES[skinIdx]?.hex ?? '#f3c69f',
+      hairStyle: HAIR_STYLE_LIST[hairIdx] ?? 'bob',
+      hairColor: BESTIE_HAIR_COLORS[hairColIdx]?.hex ?? '#26242b',
+      hasGlasses: glassesFlag,
+      glassesColor: '#27272a',
+      outfitStyle: OUTFIT_STYLE_LIST[outfitIdx] ?? 'hoodie',
+      outfitColor,
+      accentColor: outfitColor,
+    });
+  }
+
+  const legacy = params.get('bestie');
+  if (legacy) return decodeBestieShareParam(legacy);
+  return null;
+}
+
 export function getBestieShareUrl(bestie: BestieConfig): string {
   const url = new URL(window.location.href);
+  url.searchParams.delete('bestie');
+  url.searchParams.delete('add');
+  url.searchParams.delete('s');
+
+  const skinIdx = BESTIE_SKIN_TONES.findIndex(
+    (s) => s.hex.toLowerCase() === bestie.skinTone.toLowerCase()
+  );
+  const hairIdx = HAIR_STYLE_LIST.indexOf(bestie.hairStyle);
+  const hairColIdx = BESTIE_HAIR_COLORS.findIndex(
+    (c) => c.hex.toLowerCase() === bestie.hairColor.toLowerCase()
+  );
+  const outfitIdx = OUTFIT_STYLE_LIST.indexOf(bestie.outfitStyle);
+  const outfitColIdx = BESTIE_OUTFIT_COLORS.findIndex(
+    (c) => c.hex.toLowerCase() === bestie.outfitColor.toLowerCase()
+  );
+
+  if (skinIdx >= 0 && hairIdx >= 0 && hairColIdx >= 0 && outfitIdx >= 0 && outfitColIdx >= 0) {
+    const code = `${skinIdx}${hairIdx}${hairColIdx}${bestie.hasGlasses ? '1' : '0'}${outfitIdx}${outfitColIdx}`;
+    url.searchParams.set('add', bestie.name);
+    url.searchParams.set('s', code);
+    return url.toString();
+  }
+
   url.searchParams.set('bestie', encodeBestieShareParam(bestie));
   return url.toString();
 }

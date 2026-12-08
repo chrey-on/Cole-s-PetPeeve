@@ -7,7 +7,7 @@ import {
   type WeatherEffectId,
 } from './data/dogs';
 import {
-  decodeBestieShareParam,
+  decodeBestieFromSearchParams,
   loadBesties,
   saveBesties,
   type BestieConfig,
@@ -154,9 +154,7 @@ export default function App() {
 
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
-    const shared = params.get('bestie');
-    if (!shared) return;
-    const decoded = decodeBestieShareParam(shared);
+    const decoded = decodeBestieFromSearchParams(params);
     if (!decoded) return;
     setBesties((prev) => {
       const next = [decoded, ...prev.filter((b) => b.name !== decoded.name)].slice(0, 10);
@@ -166,6 +164,8 @@ export default function App() {
     setActiveSquad((prev) => (prev.includes(decoded.id) ? prev : [...prev, decoded.id]));
     showToast(`Imported Bestie ${decoded.name}! 🌟`);
     params.delete('bestie');
+    params.delete('add');
+    params.delete('s');
     const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
     window.history.replaceState({}, '', cleanUrl);
   }, [showToast]);

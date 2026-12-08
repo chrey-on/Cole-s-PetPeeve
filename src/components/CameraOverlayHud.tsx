@@ -92,24 +92,19 @@ export const CameraTopBar: React.FC<TopBarProps> = ({
 
   return (
     <header
-      className={`pointer-events-auto relative z-20 flex flex-col gap-1.5 px-2.5 pt-2 ${
+      className={`pointer-events-auto relative z-20 flex flex-col gap-1.5 px-2 pt-2 ${
         isLandscape ? 'pr-24' : ''
       }`}
     >
-      {/* Single slim, non-cluttered top bar */}
-      <div className="flex items-center justify-between gap-1">
-        <div className="flex items-center gap-1 rounded-full bg-stone-950/55 backdrop-blur-md px-2 py-1 border border-white/15 shrink-0">
-          <span className="h-2 w-2 rounded-full bg-rose-400 animate-pulse" />
-          <span className="font-display text-[11px] font-semibold text-white tracking-tight">
-            PetPeeve
-          </span>
-          <span className="inline-flex items-center gap-0.5 text-[10px] font-bold text-rose-300 pl-1 border-l border-white/15">
-            <Heart className="w-2.5 h-2.5 fill-rose-400 text-rose-400" />
-            {lovePoints}
-          </span>
+      {/* Ultra-compact single-row top bar that always fits inside 320px+ */}
+      <div className="flex items-center justify-between gap-1 w-full min-w-0">
+        <div className="flex items-center gap-1 rounded-full bg-stone-950/60 backdrop-blur-md px-2 py-1 border border-white/15 shrink-0">
+          <span className="h-1.5 w-1.5 rounded-full bg-rose-400 animate-pulse" />
+          <Heart className="w-3 h-3 fill-rose-400 text-rose-400" />
+          <span className="text-[11px] font-bold text-rose-200 tabular-nums">{lovePoints}</span>
         </div>
 
-        <div className="flex items-center gap-1">
+        <div className="flex items-center gap-1 shrink-0">
           <button
             type="button"
             data-testid="squad-toggle-btn"
@@ -118,7 +113,7 @@ export const CameraTopBar: React.FC<TopBarProps> = ({
             className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2 py-1 text-[10px] font-bold backdrop-blur-md border transition ${
               squadOpen
                 ? 'bg-amber-400 text-stone-950 border-amber-300'
-                : 'bg-stone-950/55 text-white border-white/15 hover:bg-stone-900/75'
+                : 'bg-stone-950/60 text-white border-white/15 hover:bg-stone-900/75'
             }`}
           >
             <Users className="w-3 h-3" />
@@ -131,14 +126,16 @@ export const CameraTopBar: React.FC<TopBarProps> = ({
             onClick={onCycleTiltMode}
             aria-label="Rotate landscape or portrait"
             title="Switch Portrait / Landscape tilt"
-            className={`shrink-0 inline-flex items-center gap-0.5 rounded-full px-2 py-1 text-[10px] font-bold backdrop-blur-md border transition ${
+            className={`shrink-0 inline-flex items-center gap-0.5 rounded-full backdrop-blur-md border transition ${
               virtualTilt !== 0
-                ? 'bg-sky-400 text-stone-950 border-sky-300'
-                : 'bg-stone-950/55 text-white border-white/15 hover:bg-stone-900/75'
+                ? 'bg-sky-400 text-stone-950 border-sky-300 px-1.5 py-1 text-[10px] font-bold'
+                : tiltMode !== 'auto'
+                  ? 'bg-stone-950/70 text-sky-300 border-sky-400/50 p-1.5'
+                  : 'bg-stone-950/60 text-white border-white/15 hover:bg-stone-900/75 p-1.5'
             }`}
           >
-            <RotateCw className="w-3 h-3" />
-            {tiltMode === 'auto' ? (virtualTilt !== 0 ? `${virtualTilt}°` : 'Auto') : `${tiltMode}°`}
+            <RotateCw className="w-3.5 h-3.5" />
+            {virtualTilt !== 0 && <span>{virtualTilt}°</span>}
           </button>
 
           {studioMode && (
@@ -146,7 +143,7 @@ export const CameraTopBar: React.FC<TopBarProps> = ({
               type="button"
               onClick={onCycleStudioBackdrop}
               aria-label="Change studio backdrop"
-              className="shrink-0 rounded-full bg-stone-950/55 backdrop-blur-md px-1.5 py-1 text-[10px] font-semibold text-amber-200 border border-white/15 hover:bg-stone-900/75"
+              className="shrink-0 rounded-full bg-stone-950/60 backdrop-blur-md px-1.5 py-1 text-[11px] font-semibold text-amber-200 border border-white/15 hover:bg-stone-900/75 leading-none"
             >
               {studioBackdrop === 'daylight' ? '☀️' : studioBackdrop === 'cafe' ? '☕' : '🌙'}
             </button>
@@ -156,14 +153,14 @@ export const CameraTopBar: React.FC<TopBarProps> = ({
             type="button"
             onClick={onToggleStudio}
             aria-label={studioMode ? 'Switch to live camera' : 'Switch to studio backdrop'}
-            className={`shrink-0 inline-flex items-center gap-0.5 rounded-full px-2 py-1 text-[10px] font-semibold backdrop-blur-md border transition ${
+            title={studioMode ? 'Switch to live camera' : 'Switch to studio backdrop'}
+            className={`shrink-0 inline-flex items-center justify-center rounded-full p-1.5 backdrop-blur-md border transition ${
               studioMode
                 ? 'bg-amber-400 text-stone-950 border-amber-300'
-                : 'bg-stone-950/55 text-white border-white/15 hover:bg-stone-900/75'
+                : 'bg-stone-950/60 text-white border-white/15 hover:bg-stone-900/75'
             }`}
           >
-            {studioMode ? <Camera className="w-3 h-3" /> : <Sparkles className="w-3 h-3" />}
-            {studioMode ? 'Cam' : 'Studio'}
+            {studioMode ? <Camera className="w-3.5 h-3.5" /> : <Sparkles className="w-3.5 h-3.5" />}
           </button>
 
           {!studioMode && cameraActive && (
@@ -172,7 +169,7 @@ export const CameraTopBar: React.FC<TopBarProps> = ({
               onClick={onFlipCamera}
               aria-label="Flip camera"
               style={iconRotStyle}
-              className="shrink-0 rounded-full bg-stone-950/55 backdrop-blur-md p-1.5 text-white border border-white/15 hover:bg-stone-900/75"
+              className="shrink-0 rounded-full bg-stone-950/60 backdrop-blur-md p-1.5 text-white border border-white/15 hover:bg-stone-900/75"
             >
               <RefreshCw className="w-3.5 h-3.5" />
             </button>
@@ -183,7 +180,7 @@ export const CameraTopBar: React.FC<TopBarProps> = ({
             onClick={onToggleMute}
             aria-label={muted ? 'Unmute sounds' : 'Mute sounds'}
             style={iconRotStyle}
-            className="shrink-0 rounded-full bg-stone-950/55 backdrop-blur-md p-1.5 text-white border border-white/15 hover:bg-stone-900/75"
+            className="shrink-0 rounded-full bg-stone-950/60 backdrop-blur-md p-1.5 text-white border border-white/15 hover:bg-stone-900/75"
           >
             {muted ? <VolumeX className="w-3.5 h-3.5 text-rose-300" /> : <Volume2 className="w-3.5 h-3.5" />}
           </button>
@@ -194,7 +191,7 @@ export const CameraTopBar: React.FC<TopBarProps> = ({
             aria-label="Hide camera controls"
             title="Clean camera view"
             style={iconRotStyle}
-            className="shrink-0 rounded-full bg-stone-950/55 backdrop-blur-md p-1.5 text-white border border-white/15 hover:bg-stone-900/75"
+            className="shrink-0 rounded-full bg-stone-950/60 backdrop-blur-md p-1.5 text-white border border-white/15 hover:bg-stone-900/75"
           >
             <EyeOff className="w-3.5 h-3.5" />
           </button>

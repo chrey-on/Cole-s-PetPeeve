@@ -20,6 +20,7 @@ import {
   buildBubbleMesh,
   buildFireballMesh,
   buildHeartProjectileMesh,
+  buildHeldPropMesh,
   buildLaserDot,
   buildPropMesh,
   buildSpotlightRing,
@@ -97,7 +98,7 @@ export class PetSceneManager {
   private bestieCache = new Map<string, BestieConfig>();
   private activeSquad: CharacterId[] = ['sunny', 'nailong', 'you', 'cole'];
   private activeAccessory: AccessoryId = 'none';
-  private activeNailongExpr: NailongExpression = 'auto';
+  private activeExpression: NailongExpression = 'auto';
   private virtualTilt: VirtualTiltDeg = 0;
   private isCoupleHugging = false;
 
@@ -117,6 +118,12 @@ export class PetSceneManager {
   private spinTimer: number | null = null;
   private lastTime = performance.now();
   private disposed = false;
+  private readonly onContextLost = (e: Event) => {
+    e.preventDefault();
+  };
+  private readonly onContextRestored = () => {
+    this.lastTime = performance.now();
+  };
 
   constructor(container: HTMLElement, callbacks: PetSceneCallbacks) {
     this.container = container;
@@ -139,6 +146,8 @@ export class PetSceneManager {
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
     this.renderer.outputColorSpace = THREE.SRGBColorSpace;
+    this.renderer.domElement.addEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.addEventListener('webglcontextrestored', this.onContextRestored);
     container.appendChild(this.renderer.domElement);
 
     this.gradientMap = createCelToonGradient();
@@ -194,17 +203,50 @@ export class PetSceneManager {
     const win = window as unknown as {
       __PETPEEVE_DEBUG__?: () => {
         virtualTilt: VirtualTiltDeg;
-        characters: { id: string; x: number; z: number; ndcX: number; ndcY: number }[];
+        worldPos: { x: number; y: number };
+        hasGroundProp: boolean;
+        heldPropCount: number;
+        ballPhase: string | null;
+        activeExpression: NailongExpression;
+        characters: {
+          id: string;
+          kind: string;
+          x: number;
+          y: number;
+          z: number;
+          ndcX: number;
+          ndcY: number;
+          state: string;
+          legDeltaY: number;
+        }[];
         minPairwiseDist: number;
       };
     };
     win.__PETPEEVE_DEBUG__ = () => {
       const active = this.getActiveControllers();
+      let heldPropCount = 0;
       const chars = active.map((c) => {
+        if (c.hasHeldProp()) heldPropCount++;
         const p = this.worldGroup.localToWorld(c.root.position.clone());
         p.y += 0.35;
         p.project(this.camera);
-        return { id: c.id, x: c.root.position.x, z: c.root.position.z, ndcX: p.x, ndcY: p.y };
+
+        const bodyW = new THREE.Vector3();
+        const legW = new THREE.Vector3();
+        c.rig.bodyPivot.getWorldPosition(bodyW);
+        c.rig.legFL.getWorldPosition(legW);
+
+        return {
+          id: c.id,
+          kind: c.rig.kind,
+          x: c.root.position.x,
+          y: c.root.position.y,
+          z: c.root.position.z,
+          ndcX: p.x,
+          ndcY: p.y,
+          state: c.state,
+          legDeltaY: Math.abs(bodyW.y - legW.y),
+        };
       });
       let minDist = Infinity;
       for (let i = 0; i < chars.length; i++) {
@@ -215,6 +257,11 @@ export class PetSceneManager {
       }
       return {
         virtualTilt: this.virtualTilt,
+        worldPos: { x: this.worldGroup.position.x, y: this.worldGroup.position.y },
+        hasGroundProp: Boolean(this.activePropGroup),
+        heldPropCount,
+        ballPhase: this.activeBall?.phase ?? null,
+        activeExpression: this.activeExpression,
         characters: chars,
         minPairwiseDist: chars.length < 2 ? 999 : minDist,
       };
@@ -316,8 +363,9 @@ export class PetSceneManager {
       (x, z) => this.clampFloorTarget(x, z)
     );
     ctrl.setAccessory(this.activeAccessory);
-    if (id === 'nailong') {
-      ctrl.setForcedExpression(this.activeNailongExpr);
+    ctrl.setForcedExpression(this.activeExpression);
+    if (this.activePropId === 'boba' || this.activePropId === 'cake') {
+      ctrl.setHeldProp(buildHeldPropMesh(this.activePropId, this.gradientMap));
     }
     this.dogsRoot.add(ctrl.root);
     this.characters.set(id, ctrl);
@@ -365,6 +413,7 @@ export class PetSceneManager {
       if (!visible) {
         ctrl.setDancing(false);
         ctrl.setSpotlight(false);
+        ctrl.setHeldProp(null);
       }
     });
 
@@ -373,6 +422,10 @@ export class PetSceneManager {
       const ctrl = this.getOrCreateController(id);
       if (ctrl) {
         ctrl.root.visible = true;
+        ctrl.setForcedExpression(this.activeExpression);
+        if ((this.activePropId === 'boba' || this.activePropId === 'cake') && !ctrl.hasHeldProp()) {
+          ctrl.setHeldProp(buildHeldPropMesh(this.activePropId, this.gradientMap));
+        }
         activeCtrls.push(ctrl);
       }
     }
@@ -444,46 +497,66 @@ export class PetSceneManager {
     });
   }
 
-  public setNailongExpression(expr: NailongExpression): void {
-    this.activeNailongExpr = expr;
-    const nailong = this.characters.get('nailong');
-    if (nailong) {
-      nailong.setForcedExpression(expr);
-      nailong.triggerPose(1.2);
-    }
+  public setSquadExpression(expr: NailongExpression): void {
+    this.activeExpression = expr;
+    this.characters.forEach((ctrl) => {
+      ctrl.setForcedExpression(expr);
+      if (ctrl.root.visible) {
+        ctrl.triggerPose(1.2);
+      }
+    });
   }
 
-  public triggerNailongAction(action: 'squish' | 'wiggle' | 'sneeze'): void {
-    const nailong = this.characters.get('nailong');
-    if (!nailong || !nailong.root.visible) return;
+  public setNailongExpression(expr: NailongExpression): void {
+    this.setSquadExpression(expr);
+  }
+
+  public triggerSquadAction(action: 'squish' | 'wiggle' | 'sneeze'): boolean {
+    const active = this.getActiveControllers();
     if (action === 'squish') {
-      nailong.triggerSquish();
       soundEngine.playPetChime();
-      this.emitBurst(nailong.root.position, '💛', '#facc15');
-    } else if (action === 'wiggle') {
-      nailong.triggerWiggle();
-      soundEngine.playWhistle();
-      this.emitBurst(nailong.root.position, '🎵', '#fb923c');
-    } else {
-      nailong.triggerSneeze();
-      soundEngine.playFireSneeze();
-      const fireball = buildFireballMesh(this.gradientMap);
-      const start = nailong.root.position.clone().add(new THREE.Vector3(0, 0.42, 0.25));
-      fireball.position.copy(start);
-      this.worldGroup.add(fireball);
-      const dir = new THREE.Vector3(0, 0.25, 1).applyAxisAngle(
-        new THREE.Vector3(0, 1, 0),
-        nailong.root.rotation.y
-      );
-      this.activeProjectiles.push({
-        mesh: fireball,
-        vx: dir.x * 2.4,
-        vy: 0.45,
-        vz: dir.z * 2.4,
-        life: 0.9,
-        kind: 'fire',
+      active.forEach((ctrl) => {
+        ctrl.triggerSquish();
+        this.emitBurst(ctrl.root.position, '💛', '#facc15');
       });
+      return true;
     }
+
+    if (action === 'wiggle') {
+      soundEngine.playWhistle();
+      active.forEach((ctrl) => {
+        ctrl.triggerWiggle();
+        this.emitBurst(ctrl.root.position, '🎵', '#fb923c');
+      });
+      return true;
+    }
+
+    const nailong = this.characters.get('nailong');
+    if (!nailong || !nailong.root.visible) return false;
+
+    nailong.triggerSneeze();
+    soundEngine.playFireSneeze();
+    const fireball = buildFireballMesh(this.gradientMap);
+    const start = nailong.root.position.clone().add(new THREE.Vector3(0, 0.42, 0.25));
+    fireball.position.copy(start);
+    this.worldGroup.add(fireball);
+    const dir = new THREE.Vector3(0, 0.25, 1).applyAxisAngle(
+      new THREE.Vector3(0, 1, 0),
+      nailong.root.rotation.y
+    );
+    this.activeProjectiles.push({
+      mesh: fireball,
+      vx: dir.x * 2.4,
+      vy: 0.45,
+      vz: dir.z * 2.4,
+      life: 0.9,
+      kind: 'fire',
+    });
+    return true;
+  }
+
+  public triggerNailongAction(action: 'squish' | 'wiggle' | 'sneeze'): boolean {
+    return this.triggerSquadAction(action);
   }
 
   public triggerCoupleSkit(skit: CoupleSkitId): void {
@@ -521,37 +594,34 @@ export class PetSceneManager {
       disposeGroupTree(this.activePropGroup);
       this.activePropGroup = null;
     }
-    const prevProp = this.activePropId;
     this.activePropId = propId;
     soundEngine.stopDanceMusic();
-    this.characters.forEach((ctrl) => ctrl.setDancing(false));
-
-    if (prevProp === 'boba' && propId !== 'boba') {
-      const nailong = this.characters.get('nailong');
-      if (nailong) nailong.setForcedExpression(this.activeNailongExpr);
-    }
+    this.characters.forEach((ctrl) => {
+      ctrl.setDancing(false);
+      ctrl.setHeldProp(null);
+    });
 
     if (!propId) return;
 
-    const prop = buildPropMesh(propId, this.gradientMap);
-    prop.position.set(0, 0, 0.55);
-    this.worldGroup.add(prop);
-    this.activePropGroup = prop;
-
     if (propId === 'boombox') {
+      const prop = buildPropMesh(propId, this.gradientMap);
+      prop.position.set(0, 0, 0.55);
+      this.worldGroup.add(prop);
+      this.activePropGroup = prop;
       soundEngine.startDanceMusic();
       this.getActiveControllers().forEach((c) => c.setDancing(true));
-    } else if (propId === 'boba') {
+      return;
+    }
+
+    // Boba Tea & Cake: held individually by every active character (no ground prop, no burst icon)
+    this.getActiveControllers().forEach((ctrl) => {
+      ctrl.setHeldProp(buildHeldPropMesh(propId, this.gradientMap));
+    });
+    if (propId === 'boba') {
       soundEngine.playToyCatch();
-      const nailong = this.characters.get('nailong');
-      if (nailong && nailong.root.visible) {
-        nailong.setForcedExpression('hearts');
-        nailong.triggerPet();
-        this.emitBurst(nailong.root.position, '🧋', '#fb7185');
-      }
     } else if (propId === 'cake') {
       soundEngine.playSpinWin();
-      this.getActiveControllers().forEach((c) => c.triggerPose(2.0));
+      this.getActiveControllers().forEach((c) => c.triggerPose(1.6));
     }
   }
 
@@ -640,20 +710,37 @@ export class PetSceneManager {
       this.activeBall = null;
     }
 
+    // Restore v1 bright lime-yellow tennis ball with crisp white seam band
     const ball = createOutlinedToonMesh(
-      new THREE.SphereGeometry(0.11, 16, 12),
-      '#f43f5e',
+      new THREE.SphereGeometry(0.095, 18, 14),
+      '#bef264',
       this.gradientMap,
-      1.08
+      1.09
     );
-    ball.position.set((Math.random() - 0.5) * 0.4, 0.9, 1.35);
+    const seam = new THREE.Mesh(
+      new THREE.TorusGeometry(0.093, 0.008, 8, 22),
+      new THREE.MeshBasicMaterial({ color: '#ffffff' })
+    );
+    seam.rotation.x = Math.PI * 0.32;
+    ball.add(seam);
+
+    const startZ = 1.25;
+    const startY = 0.88;
+    const targetZ = -0.35 - Math.random() * 0.75;
+    const halfW = this.getVisibleHalfWidthAtZ(targetZ);
+    const targetX = (Math.random() - 0.5) * halfW * 1.1;
+    const flightTime = 0.62;
+    const gravity = 6.8;
+    const vy = (0.095 - startY + 0.5 * gravity * flightTime * flightTime) / flightTime;
+
+    ball.position.set(0, startY, startZ);
     this.worldGroup.add(ball);
 
     this.activeBall = {
       mesh: ball,
-      vx: (Math.random() - 0.5) * 0.7,
-      vy: 1.5,
-      vz: -2.4,
+      vx: targetX / flightTime,
+      vy,
+      vz: (targetZ - startZ) / flightTime,
       landed: false,
       phase: 'thrown',
       carrierId: null,
@@ -764,14 +851,30 @@ export class PetSceneManager {
       const clamped = this.clampFloorTarget(floorHit.x, floorHit.z);
       this.callbacks.onFx({ type: 'ripple', x: clientX, y: clientY });
       const active = this.getActiveControllers();
-      active.forEach((ctrl, idx) => {
-        const offset = active.length > 1 ? (idx - (active.length - 1) / 2) * 0.48 : 0;
-        const goal = this.clampFloorTarget(clamped.x + offset, clamped.z);
-        ctrl.targetX = goal.x;
-        ctrl.targetZ = goal.z;
-        ctrl.state = 'walk';
-        ctrl.stateTimer = 2.6;
-      });
+      if (active.length >= 4 && !this.isEffectiveLandscape()) {
+        const frontCount = Math.ceil(active.length / 2);
+        active.forEach((ctrl, idx) => {
+          const isFront = idx < frontCount;
+          const rowCount = isFront ? frontCount : active.length - frontCount;
+          const rowIdx = isFront ? idx : idx - frontCount;
+          const offsetX = rowCount > 1 ? (rowIdx - (rowCount - 1) / 2) * 0.46 : 0;
+          const offsetZ = isFront ? 0.24 : -0.34;
+          const goal = this.clampFloorTarget(clamped.x + offsetX, clamped.z + offsetZ);
+          ctrl.targetX = goal.x;
+          ctrl.targetZ = goal.z;
+          ctrl.state = 'walk';
+          ctrl.stateTimer = 2.6;
+        });
+      } else {
+        active.forEach((ctrl, idx) => {
+          const offset = active.length > 1 ? (idx - (active.length - 1) / 2) * 0.52 : 0;
+          const goal = this.clampFloorTarget(clamped.x + offset, clamped.z);
+          ctrl.targetX = goal.x;
+          ctrl.targetZ = goal.z;
+          ctrl.state = 'walk';
+          ctrl.stateTimer = 2.6;
+        });
+      }
     }
   }
 
@@ -819,10 +922,17 @@ export class PetSceneManager {
     this.applySquadLayout(true);
   }
 
+  public handleVisibilityResume(): void {
+    if (this.disposed) return;
+    this.lastTime = performance.now();
+  }
+
   public dispose(): void {
     this.disposed = true;
     if (this.rafId) cancelAnimationFrame(this.rafId);
     if (this.spinTimer !== null) window.clearTimeout(this.spinTimer);
+    this.renderer.domElement.removeEventListener('webglcontextlost', this.onContextLost);
+    this.renderer.domElement.removeEventListener('webglcontextrestored', this.onContextRestored);
     soundEngine.stopDanceMusic();
     this.weatherFx.clear();
 
@@ -855,8 +965,8 @@ export class PetSceneManager {
   }
 
   /**
-   * Continuous pairwise XZ separation + frustum boundary clamping
-   * so characters never compact, merge, or cross the screen edge.
+   * Wall-aware smooth pairwise XZ separation + frustum boundary clamping
+   * so characters never compact, clip outlines, or oscillate against screen edges.
    */
   private resolveCharacterCollisions(active: DogController[]): void {
     if (active.length < 2) {
@@ -868,24 +978,43 @@ export class PetSceneManager {
       return;
     }
 
-    const minDist = this.isCoupleHugging ? 0.34 : 0.44;
-    for (let iter = 0; iter < 2; iter++) {
+    const isCouplePair = (a: DogController, b: DogController) =>
+      (a.id === 'you' && b.id === 'cole') || (a.id === 'cole' && b.id === 'you');
+
+    for (let iter = 0; iter < 4; iter++) {
       for (let i = 0; i < active.length; i++) {
         for (let j = i + 1; j < active.length; j++) {
-          const a = active[i].root.position;
-          const b = active[j].root.position;
+          const ctrlA = active[i];
+          const ctrlB = active[j];
+          const a = ctrlA.root.position;
+          const b = ctrlB.root.position;
+          const minDist = this.isCoupleHugging && isCouplePair(ctrlA, ctrlB) ? 0.36 : 0.54;
+
           let dx = b.x - a.x;
           let dz = b.z - a.z;
           let dist = Math.hypot(dx, dz);
           if (dist < minDist) {
             if (dist < 0.001) {
               dx = (i % 2 === 0 ? 1 : -1) * 0.01;
-              dz = 0.005;
+              dz = i < j ? 0.01 : -0.01;
               dist = Math.hypot(dx, dz);
             }
-            const push = (minDist - dist) * 0.5;
-            const nx = dx / dist;
-            const nz = dz / dist;
+            const halfWA = this.getVisibleHalfWidthAtZ(a.z);
+            const halfWB = this.getVisibleHalfWidthAtZ(b.z);
+            const nearWall =
+              Math.abs(a.x) >= halfWA - 0.05 || Math.abs(b.x) >= halfWB - 0.05;
+
+            let nx = dx / dist;
+            let nz = dz / dist;
+            // When pinned horizontally near a tight screen edge, stagger smoothly in Z
+            if (nearWall && Math.abs(nz) < 0.35) {
+              nz += i < j ? -0.45 : 0.45;
+              const len = Math.hypot(nx, nz) || 1;
+              nx /= len;
+              nz /= len;
+            }
+
+            const push = (minDist - dist) * 0.42;
             a.x -= nx * push;
             a.z -= nz * push;
             b.x += nx * push;
@@ -893,13 +1022,13 @@ export class PetSceneManager {
           }
         }
       }
-    }
 
-    active.forEach((c) => {
-      const clamped = this.clampFloorTarget(c.root.position.x, c.root.position.z);
-      c.root.position.x = clamped.x;
-      c.root.position.z = clamped.z;
-    });
+      active.forEach((c) => {
+        const clamped = this.clampFloorTarget(c.root.position.x, c.root.position.z);
+        c.root.position.x = clamped.x;
+        c.root.position.z = clamped.z;
+      });
+    }
   }
 
   private animate = (): void => {
@@ -943,24 +1072,42 @@ export class PetSceneManager {
 
     const active = this.getActiveControllers();
     const chasers = active.filter((c) => c.rig.kind !== 'human');
+    let closestBallChaser: DogController | null = null;
+    if (
+      !this.laserActive &&
+      this.activeBall &&
+      this.activeBall.landed &&
+      this.activeBall.phase === 'thrown' &&
+      chasers.length > 0
+    ) {
+      const bp = this.activeBall.mesh.position;
+      closestBallChaser = chasers.reduce((best, curr) => {
+        const db = Math.hypot(best.root.position.x - bp.x, best.root.position.z - bp.z);
+        const dc = Math.hypot(curr.root.position.x - bp.x, curr.root.position.z - bp.z);
+        return dc < db ? curr : best;
+      }, chasers[0]);
+    }
 
     active.forEach((ctrl) => {
       let spacedChase: THREE.Vector3 | null = null;
       if (baseChase && ctrl.rig.kind !== 'human') {
-        const idx = chasers.indexOf(ctrl);
-        if (chasers.length > 1) {
-          const angle = (idx / chasers.length) * Math.PI * 2;
-          const rad = 0.34;
+        if (ctrl === closestBallChaser || chasers.length === 1) {
+          spacedChase = baseChase;
+        } else {
+          const others = closestBallChaser
+            ? chasers.filter((c) => c !== closestBallChaser)
+            : chasers;
+          const idx = Math.max(0, others.indexOf(ctrl));
+          const angle = (idx / Math.max(1, others.length)) * Math.PI * 2;
+          const rad = 0.46;
           spacedChase = new THREE.Vector3(
             baseChase.x + Math.cos(angle) * rad,
             baseChase.y,
             baseChase.z + Math.sin(angle) * rad
           );
-        } else {
-          spacedChase = baseChase;
         }
       }
-      ctrl.update(dt, spacedChase, treatPos, watchPos);
+      ctrl.update(dt, spacedChase, treatPos, watchPos, active);
     });
 
     this.resolveCharacterCollisions(active);
@@ -974,24 +1121,27 @@ export class PetSceneManager {
 
     if (ball.phase === 'thrown') {
       if (!ball.landed) {
-        ball.vy -= 6.5 * dt;
+        ball.vy -= 6.8 * dt;
         ball.mesh.position.x += ball.vx * dt;
         ball.mesh.position.y += ball.vy * dt;
         ball.mesh.position.z += ball.vz * dt;
-        if (ball.mesh.position.y <= 0.11) {
-          ball.mesh.position.y = 0.11;
-          if (Math.abs(ball.vy) > 0.65) {
+        if (ball.mesh.position.y <= 0.095) {
+          ball.mesh.position.y = 0.095;
+          if (Math.abs(ball.vy) > 0.6) {
             ball.vy = -ball.vy * 0.45;
             ball.vx *= 0.6;
             ball.vz *= 0.6;
           } else {
+            ball.vy = 0;
             ball.landed = true;
           }
         }
         const c = this.clampFloorTarget(ball.mesh.position.x, ball.mesh.position.z);
         ball.mesh.position.x = c.x;
         ball.mesh.position.z = c.z;
-      } else {
+      }
+
+      if (ball.mesh.position.y < 0.38) {
         const catcher = this.getActiveControllers()
           .filter((d) => d.rig.kind !== 'human')
           .find(
@@ -999,36 +1149,75 @@ export class PetSceneManager {
               Math.hypot(
                 d.root.position.x - ball.mesh.position.x,
                 d.root.position.z - ball.mesh.position.z
-              ) < 0.42
+              ) < 0.38
           );
         if (catcher) {
           ball.phase = 'carried';
           ball.carrierId = catcher.id;
           ball.mesh.removeFromParent();
           catcher.attachMouthToy(ball.mesh);
+
+          const returnSpot = this.clampFloorTarget(0, 0.72);
           catcher.state = 'retrieve';
-          catcher.targetX = catcher.homeX;
-          catcher.targetZ = catcher.homeZ + 0.35;
-          catcher.stateTimer = 2.4;
+          catcher.targetX = returnSpot.x;
+          catcher.targetZ = returnSpot.z;
+          catcher.stateTimer = 6.0;
           soundEngine.playToyCatch();
-          this.callbacks.onToyCatch('ball');
+
+          // Packmates escort back to foreground
+          const escorts = this.getActiveControllers().filter(
+            (d) => d !== catcher && d.rig.kind !== 'human'
+          );
+          escorts.forEach((esc, idx) => {
+            const side = idx % 2 === 0 ? -1 : 1;
+            const eSpot = this.clampFloorTarget(side * (0.52 + Math.floor(idx / 2) * 0.36), 0.55);
+            esc.state = 'walk';
+            esc.targetX = eSpot.x;
+            esc.targetZ = eSpot.z;
+            esc.stateTimer = 3.2;
+          });
         }
       }
     } else if (ball.phase === 'carried' && ball.carrierId) {
       const carrier = this.characters.get(ball.carrierId);
-      if (!carrier || carrier.stateTimer <= 0.1) {
-        if (carrier) {
-          const detached = carrier.detachMouthToy();
-          if (detached) {
-            this.worldGroup.add(detached);
-            detached.position.set(carrier.root.position.x, 0.11, carrier.root.position.z + 0.15);
-          }
+      if (!carrier) {
+        ball.mesh.removeFromParent();
+        disposeGroupTree(ball.mesh);
+        this.activeBall = null;
+        return;
+      }
+      const distHome = Math.hypot(
+        carrier.root.position.x - carrier.targetX,
+        carrier.root.position.z - carrier.targetZ
+      );
+      if (distHome < 0.22 || carrier.stateTimer <= 0.1) {
+        const detached = carrier.detachMouthToy();
+        if (detached) {
+          this.worldGroup.add(detached);
+          detached.position.set(
+            carrier.root.position.x,
+            0.24,
+            Math.min(0.85, carrier.root.position.z + 0.18)
+          );
         }
         ball.phase = 'dropped';
-        ball.dropTimer = 2.5;
+        ball.vy = 1.15;
+        ball.dropTimer = 1.45;
         soundEngine.playBallDrop();
+        this.callbacks.onToyCatch('ball');
+
+        this.getActiveControllers().forEach((ctrl) => {
+          ctrl.triggerPet();
+          this.emitBurst(ctrl.root.position, '💖', '#fb7185');
+        });
       }
     } else if (ball.phase === 'dropped') {
+      ball.mesh.position.y += ball.vy * dt;
+      ball.vy -= 6.5 * dt;
+      if (ball.mesh.position.y <= 0.095) {
+        ball.mesh.position.y = 0.095;
+        ball.vy = Math.abs(ball.vy) > 0.4 ? -ball.vy * 0.45 : 0;
+      }
       ball.dropTimer -= dt;
       if (ball.dropTimer <= 0) {
         ball.mesh.removeFromParent();

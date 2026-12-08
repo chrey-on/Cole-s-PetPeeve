@@ -1,6 +1,14 @@
 import * as THREE from 'three';
 import type { DogBreedConfig, NailongExpression } from '../data/dogs';
 import { createOutlinedToonMesh, INK_COLOR } from './toonShader';
+import {
+  createCrySquintEyes,
+  createCryTears,
+  createHeartEyeMesh,
+  createPoutBrows,
+  createSleepyArcs,
+  createStarEyeMesh,
+} from './expressionMeshes';
 
 export interface ToonCharacterRig {
   kind: 'puppy' | 'dragon' | 'human';
@@ -23,6 +31,7 @@ export interface ToonCharacterRig {
   headAttach: THREE.Group;
   neckAttach: THREE.Group;
   mouthAttach: THREE.Group;
+  handAttach: THREE.Group;
   hitProxy: THREE.Mesh;
   setExpression?: (expr: Exclude<NailongExpression, 'auto'>) => void;
 }
@@ -259,6 +268,59 @@ export function buildToonPuppy(
   happyEyesGroup.visible = false;
   headPivot.add(happyEyesGroup);
 
+  const heartEyesGroup = new THREE.Group();
+  heartEyesGroup.visible = false;
+  [-1, 1].forEach((side) => {
+    const h = createHeartEyeMesh(gradientMap, 0.038);
+    h.position.set(side * 0.085, 0.032, 0.215);
+    h.rotation.y = side * 0.16;
+    heartEyesGroup.add(h);
+  });
+  headPivot.add(heartEyesGroup);
+
+  const starryEyesGroup = new THREE.Group();
+  starryEyesGroup.visible = false;
+  [-1, 1].forEach((side) => {
+    const s = createStarEyeMesh(gradientMap, 0.042);
+    s.position.set(side * 0.085, 0.032, 0.215);
+    s.rotation.y = side * 0.16;
+    starryEyesGroup.add(s);
+  });
+  headPivot.add(starryEyesGroup);
+
+  const sleepyEyesGroup = createSleepyArcs(0.085, 0.03, 0.212, 0.026, 0.0065, 0.14);
+  sleepyEyesGroup.visible = false;
+  headPivot.add(sleepyEyesGroup);
+
+  const crySquintGroup = createCrySquintEyes(0.085, 0.032, 0.214, 0.036, 0.0065);
+  crySquintGroup.visible = false;
+  headPivot.add(crySquintGroup);
+
+  const cryTearsGroup = createCryTears(0.088, -0.022, 0.212, 0.052, 0.011);
+  cryTearsGroup.visible = false;
+  headPivot.add(cryTearsGroup);
+
+  const poutBrowGroup = createPoutBrows(0.085, 0.075, 0.205, 0.036, 0.0065);
+  poutBrowGroup.visible = false;
+  headPivot.add(poutBrowGroup);
+
+  const poutMouth = new THREE.Mesh(
+    new THREE.TorusGeometry(0.022, 0.0065, 8, 14, Math.PI),
+    new THREE.MeshBasicMaterial({ color: INK_COLOR })
+  );
+  poutMouth.position.set(0, -0.098, 0.236);
+  poutMouth.visible = false;
+  headPivot.add(poutMouth);
+
+  const oMouth = new THREE.Mesh(
+    new THREE.SphereGeometry(0.022, 12, 10),
+    new THREE.MeshBasicMaterial({ color: '#2a120a' })
+  );
+  oMouth.scale.set(0.95, 1.15, 0.4);
+  oMouth.position.set(0, -0.094, 0.236);
+  oMouth.visible = false;
+  headPivot.add(oMouth);
+
   // Happy Panting Pink Tongue
   const tongueGroup = new THREE.Group();
   const tongue = createOutlinedToonMesh(
@@ -273,6 +335,60 @@ export function buildToonPuppy(
   tongueGroup.position.set(0, -0.105, 0.215);
   tongueGroup.visible = false;
   headPivot.add(tongueGroup);
+
+  const setExpression = (expr: Exclude<NailongExpression, 'auto'>): void => {
+    eyeL.visible = false;
+    eyeR.visible = false;
+    happyEyesGroup.visible = false;
+    heartEyesGroup.visible = false;
+    starryEyesGroup.visible = false;
+    sleepyEyesGroup.visible = false;
+    crySquintGroup.visible = false;
+    cryTearsGroup.visible = false;
+    poutBrowGroup.visible = false;
+    poutMouth.visible = false;
+    oMouth.visible = false;
+    tongueGroup.visible = false;
+
+    switch (expr) {
+      case 'normal':
+        eyeL.visible = true;
+        eyeR.visible = true;
+        break;
+      case 'bleh':
+        eyeL.visible = true;
+        eyeR.visible = true;
+        tongueGroup.visible = true;
+        break;
+      case 'happy':
+        happyEyesGroup.visible = true;
+        tongueGroup.visible = true;
+        break;
+      case 'pout':
+        eyeL.visible = true;
+        eyeR.visible = true;
+        poutBrowGroup.visible = true;
+        poutMouth.visible = true;
+        break;
+      case 'hearts':
+        heartEyesGroup.visible = true;
+        oMouth.visible = true;
+        break;
+      case 'starry':
+        starryEyesGroup.visible = true;
+        tongueGroup.visible = true;
+        break;
+      case 'cry':
+        crySquintGroup.visible = true;
+        cryTearsGroup.visible = true;
+        poutMouth.visible = true;
+        break;
+      case 'sleepy':
+        sleepyEyesGroup.visible = true;
+        break;
+    }
+  };
+  setExpression('normal');
 
   // Breed-Specific Ears
   const makeEar = (isLeft: boolean) => {
@@ -329,6 +445,10 @@ export function buildToonPuppy(
   mouthAttach.position.set(0, -0.072, 0.315);
   headPivot.add(mouthAttach);
 
+  const handAttach = new THREE.Group();
+  handAttach.position.set(-0.115, -0.095, 0.245);
+  bodyPivot.add(handAttach);
+
   return {
     kind: 'puppy',
     root,
@@ -348,6 +468,8 @@ export function buildToonPuppy(
     headAttach,
     neckAttach,
     mouthAttach,
-    hitProxy
+    handAttach,
+    hitProxy,
+    setExpression,
   };
 }

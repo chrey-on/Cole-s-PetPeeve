@@ -3,6 +3,14 @@ import type { BestieConfig } from '../data/besties';
 import type { NailongExpression } from '../data/dogs';
 import type { ToonCharacterRig } from './toonPuppyBuilder';
 import { createOutlinedToonMesh, INK_COLOR } from './toonShader';
+import {
+  createCrySquintEyes,
+  createCryTears,
+  createHeartEyeMesh,
+  createPoutBrows,
+  createSleepyArcs,
+  createStarEyeMesh,
+} from './expressionMeshes';
 
 export type HumanPreset = 'you' | 'cole' | BestieConfig;
 
@@ -220,6 +228,10 @@ export function buildHumanCharacter(
   });
   bodyPivot.add(armL, armR);
 
+  const handAttach = new THREE.Group();
+  handAttach.position.set(0.03, -0.155, 0.05);
+  armR.add(handAttach);
+
   // Dummy tail pivot
   const tailPivot = new THREE.Group();
   bodyPivot.add(tailPivot);
@@ -342,15 +354,6 @@ export function buildHumanCharacter(
   const eyeR = buildHumanEye(1);
   headPivot.add(eyeL, eyeR);
 
-  const winkArc = new THREE.Mesh(
-    new THREE.TorusGeometry(0.025, 0.0065, 8, 14, Math.PI),
-    new THREE.MeshBasicMaterial({ color: INK_COLOR })
-  );
-  winkArc.position.set(-0.082, 0.018, 0.202);
-  winkArc.rotation.z = Math.PI;
-  winkArc.visible = false;
-  headPivot.add(winkArc);
-
   const happyEyesGroup = new THREE.Group();
   happyEyesGroup.visible = false;
   [-1, 1].forEach((side) => {
@@ -363,6 +366,40 @@ export function buildHumanCharacter(
   });
   headPivot.add(happyEyesGroup);
 
+  const heartEyesGroup = new THREE.Group();
+  heartEyesGroup.visible = false;
+  [-1, 1].forEach((side) => {
+    const h = createHeartEyeMesh(gradientMap, 0.032);
+    h.position.set(side * 0.082, 0.018, 0.202);
+    heartEyesGroup.add(h);
+  });
+  headPivot.add(heartEyesGroup);
+
+  const starryEyesGroup = new THREE.Group();
+  starryEyesGroup.visible = false;
+  [-1, 1].forEach((side) => {
+    const s = createStarEyeMesh(gradientMap, 0.034);
+    s.position.set(side * 0.082, 0.018, 0.202);
+    starryEyesGroup.add(s);
+  });
+  headPivot.add(starryEyesGroup);
+
+  const sleepyEyesGroup = createSleepyArcs(0.082, 0.018, 0.202, 0.024, 0.006, 0);
+  sleepyEyesGroup.visible = false;
+  headPivot.add(sleepyEyesGroup);
+
+  const crySquintGroup = createCrySquintEyes(0.082, 0.018, 0.202, 0.034, 0.006);
+  crySquintGroup.visible = false;
+  headPivot.add(crySquintGroup);
+
+  const cryTearsGroup = createCryTears(0.082, -0.028, 0.202, 0.048, 0.01);
+  cryTearsGroup.visible = false;
+  headPivot.add(cryTearsGroup);
+
+  const poutBrowGroup = createPoutBrows(0.082, 0.058, 0.202, 0.036, 0.006);
+  poutBrowGroup.visible = false;
+  headPivot.add(poutBrowGroup);
+
   // Blush
   const blushMat = new THREE.MeshBasicMaterial({ color: '#fb7185' });
   [-1, 1].forEach((side) => {
@@ -372,24 +409,42 @@ export function buildHumanCharacter(
     headPivot.add(b);
   });
 
-  // Smile / Rosy Lips + Tongue
+  // Smile / Rosy Lips + Pout + Open Mouth + Tongue
+  let defaultMouth: THREE.Mesh;
   if (isCole) {
-    const lips = new THREE.Mesh(
+    defaultMouth = new THREE.Mesh(
       new THREE.SphereGeometry(0.024, 10, 8),
       new THREE.MeshBasicMaterial({ color: '#e11d48' })
     );
-    lips.position.set(0, -0.06, 0.194);
-    lips.scale.set(1.38, 0.58, 0.5);
-    headPivot.add(lips);
+    defaultMouth.position.set(0, -0.06, 0.194);
+    defaultMouth.scale.set(1.38, 0.58, 0.5);
+    headPivot.add(defaultMouth);
   } else {
-    const smile = new THREE.Mesh(
+    defaultMouth = new THREE.Mesh(
       new THREE.TorusGeometry(0.028, 0.006, 8, 14, Math.PI),
       new THREE.MeshBasicMaterial({ color: INK_COLOR })
     );
-    smile.rotation.z = Math.PI;
-    smile.position.set(0, -0.056, 0.194);
-    headPivot.add(smile);
+    defaultMouth.rotation.z = Math.PI;
+    defaultMouth.position.set(0, -0.056, 0.194);
+    headPivot.add(defaultMouth);
   }
+
+  const poutMouth = new THREE.Mesh(
+    new THREE.TorusGeometry(0.022, 0.006, 8, 14, Math.PI),
+    new THREE.MeshBasicMaterial({ color: INK_COLOR })
+  );
+  poutMouth.position.set(0, -0.07, 0.197);
+  poutMouth.visible = false;
+  headPivot.add(poutMouth);
+
+  const openMouth = new THREE.Mesh(
+    new THREE.SphereGeometry(0.024, 12, 10),
+    new THREE.MeshBasicMaterial({ color: '#2a120a' })
+  );
+  openMouth.scale.set(1.05, 1.0, 0.35);
+  openMouth.position.set(0, -0.062, 0.195);
+  openMouth.visible = false;
+  headPivot.add(openMouth);
 
   const tongueGroup = new THREE.Group();
   tongueGroup.visible = false;
@@ -413,26 +468,59 @@ export function buildHumanCharacter(
   }
 
   const setExpression = (expr: Exclude<NailongExpression, 'auto'>): void => {
-    eyeL.visible = true;
-    eyeR.visible = true;
-    eyeL.scale.set(1, 1, 1);
-    eyeR.scale.set(1, 1, 1);
-    winkArc.visible = false;
+    eyeL.visible = false;
+    eyeR.visible = false;
     happyEyesGroup.visible = false;
+    heartEyesGroup.visible = false;
+    starryEyesGroup.visible = false;
+    sleepyEyesGroup.visible = false;
+    crySquintGroup.visible = false;
+    cryTearsGroup.visible = false;
+    poutBrowGroup.visible = false;
+    defaultMouth.visible = false;
+    poutMouth.visible = false;
+    openMouth.visible = false;
     tongueGroup.visible = false;
 
-    if (expr === 'happy' || expr === 'hearts' || expr === 'starry') {
-      eyeL.visible = false;
-      eyeR.visible = false;
-      happyEyesGroup.visible = true;
-    } else if (expr === 'smug') {
-      eyeL.visible = false;
-      winkArc.visible = true;
-    } else if (expr === 'bleh') {
-      tongueGroup.visible = true;
-    } else if (expr === 'sleepy') {
-      eyeL.scale.y = 0.25;
-      eyeR.scale.y = 0.25;
+    switch (expr) {
+      case 'normal':
+        eyeL.visible = true;
+        eyeR.visible = true;
+        defaultMouth.visible = true;
+        break;
+      case 'bleh':
+        eyeL.visible = true;
+        eyeR.visible = true;
+        defaultMouth.visible = true;
+        tongueGroup.visible = true;
+        break;
+      case 'happy':
+        happyEyesGroup.visible = true;
+        defaultMouth.visible = true;
+        break;
+      case 'pout':
+        eyeL.visible = true;
+        eyeR.visible = true;
+        poutBrowGroup.visible = true;
+        poutMouth.visible = true;
+        break;
+      case 'hearts':
+        heartEyesGroup.visible = true;
+        defaultMouth.visible = true;
+        break;
+      case 'starry':
+        starryEyesGroup.visible = true;
+        openMouth.visible = true;
+        break;
+      case 'cry':
+        crySquintGroup.visible = true;
+        cryTearsGroup.visible = true;
+        poutMouth.visible = true;
+        break;
+      case 'sleepy':
+        sleepyEyesGroup.visible = true;
+        defaultMouth.visible = true;
+        break;
     }
   };
 
@@ -471,6 +559,7 @@ export function buildHumanCharacter(
     headAttach,
     neckAttach,
     mouthAttach,
+    handAttach,
     hitProxy,
     setExpression,
   };

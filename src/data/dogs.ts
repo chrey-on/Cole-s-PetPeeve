@@ -9,10 +9,11 @@ export type NailongExpression =
   | 'happy'
   | 'pout'
   | 'hearts'
-  | 'smug'
   | 'starry'
   | 'cry'
   | 'sleepy';
+
+export type CharacterExpression = NailongExpression;
 
 export type CoupleSkitId = 'hold_hands' | 'hug' | 'tease' | 'kiss' | 'jump_wave';
 export type PropItemId = 'boombox' | 'boba' | 'cake';
@@ -158,7 +159,6 @@ export const NAILONG_EXPRESSIONS: { id: Exclude<NailongExpression, 'auto'>; labe
   { id: 'happy', label: 'Happy', emoji: '😄' },
   { id: 'pout', label: 'Pout', emoji: '😤' },
   { id: 'hearts', label: 'Love', emoji: '😍' },
-  { id: 'smug', label: 'Smug', emoji: '😏' },
   { id: 'starry', label: 'Starry', emoji: '🤩' },
   { id: 'cry', label: 'Baby Cry', emoji: '😭' },
   { id: 'sleepy', label: 'Sleepy', emoji: '😴' },

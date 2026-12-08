@@ -70,74 +70,191 @@ try {
   await page.waitForTimeout(500);
 
   await page.getByRole('button', { name: /Open Camera/i }).click();
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(800);
 
-  // Switch to Studio Mode for crisp visual inspection
+  // 1. Live Camera Mode Top Bar & Footer Bounds Check (must NEVER overflow 360px)
+  const uiOverflow = await page.evaluate(() => {
+    const out = [];
+    document.querySelectorAll('header button, footer button').forEach((btn) => {
+      const r = btn.getBoundingClientRect();
+      if (r.width === 0 || r.height === 0) return;
+      if (r.left < -1 || r.right > window.innerWidth + 1 || r.top < -1 || r.bottom > window.innerHeight + 1) {
+        out.push({ label: btn.getAttribute('aria-label') || btn.textContent, left: r.left, right: r.right });
+      }
+    });
+    return out;
+  });
+  if (uiOverflow.length > 0) {
+    throw new Error(`UI overflowed 360x800 viewport: ${JSON.stringify(uiOverflow)}`);
+  }
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v22-01-livecam-topbar.png` });
+
+  // 2. Camera Background/Foreground Recovery Test
+  const camRecovered = await page.evaluate(async () => {
+    const video = document.querySelector('video');
+    if (!video || !video.srcObject) return { ok: false, reason: 'no initial srcObject' };
+    const stream = video.srcObject;
+    stream.getTracks().forEach((t) => t.stop());
+
+    let visState = 'hidden';
+    Object.defineProperty(document, 'visibilityState', {
+      configurable: true,
+      get: () => visState,
+    });
+    document.dispatchEvent(new Event('visibilitychange'));
+    await new Promise((r) => setTimeout(r, 150));
+
+    visState = 'visible';
+    document.dispatchEvent(new Event('visibilitychange'));
+    window.dispatchEvent(new Event('focus'));
+    await new Promise((r) => setTimeout(r, 1000));
+
+    const newStream = video.srcObject;
+    const newTrack = newStream && 'getVideoTracks' in newStream ? newStream.getVideoTracks()[0] : null;
+    return {
+      ok: Boolean(newTrack && newTrack.readyState === 'live' && !video.paused),
+      readyState: newTrack?.readyState || 'none',
+      paused: video.paused,
+    };
+  });
+  if (!camRecovered.ok) {
+    throw new Error(`Camera failed to auto-recover after backgrounding: ${JSON.stringify(camRecovered)}`);
+  }
+
+  // Switch to Studio Mode for crisp visual inspection of 3D characters
   await page.getByRole('button', { name: /Switch to studio backdrop/i }).click();
-  await page.waitForTimeout(600);
+  await page.waitForTimeout(500);
 
-  // 1. Verify Minimal HUD on launch (drawers closed, zero edge clipping, normal smiles)
+  // 3. Verify Minimal HUD on launch & Default Normal Smile
   if (await page.getByTestId('controls-drawer').isVisible()) {
-    throw new Error('Controls drawer should be closed by default for minimal HUD!');
+    throw new Error('Controls drawer should be closed by default!');
   }
   if (await page.getByTestId('squad-popover').isVisible()) {
     throw new Error('Squad popover should be closed by default!');
   }
-  const dbgInit = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
-  for (const c of dbgInit.characters) {
-    if (Math.abs(c.ndcX) > 0.98) {
-      throw new Error(`Character ${c.id} clipped screen edge in 360x800 portrait: ndcX=${c.ndcX}`);
-    }
-  }
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/v21-01-minimal-portrait.png` });
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v22-02-nailong-normal.png` });
 
-  // 2. Open Squad Popover -> select All 6 -> verify zero edge clipping
-  await page.getByTestId('squad-toggle-btn').click();
-  await page.getByRole('button', { name: /✨ All/i }).click();
-  await page.waitForTimeout(600);
-  const dbgAll6 = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
-  for (const c of dbgAll6.characters) {
-    if (Math.abs(c.ndcX) > 1.0) {
-      throw new Error(`All-6 character ${c.id} crossed screen edge: ndcX=${c.ndcX}`);
-    }
-  }
-  await page.getByTestId('squad-toggle-btn').click();
-
-  // 3. Test Nailong Moods (Smug horizontal eyebrows + smile, then Sleepy 'o' mouth)
+  // 4. Verify Smug is removed + Moods apply to ALL characters
   await page.getByTestId('controls-toggle-btn').click();
   await page.getByRole('button', { name: /^Moods$/i }).click();
-  await page.getByRole('button', { name: /Smug/i }).click();
-  await page.waitForTimeout(500);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/v21-02-nailong-smug.png` });
+  if ((await page.getByRole('button', { name: /Smug/i }).count()) > 0) {
+    throw new Error('Smug expression button should have been removed!');
+  }
+  await page.getByRole('button', { name: /Happy/i }).click();
+  await page.waitForTimeout(450);
+  const dbgHappy = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
+  if (dbgHappy.activeExpression !== 'happy') {
+    throw new Error(`Expected activeExpression=happy, got ${dbgHappy.activeExpression}`);
+  }
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v22-03-all-happy.png` });
 
-  // 4. Test Laser Mode + verify continuous collision separation (no compacting/merging)
+  // Cycle remaining moods quickly to guarantee zero shader/geometry errors
+  for (const label of [/Pout/i, /Love/i, /Starry/i, /Baby Cry/i, /Sleepy/i, /Normal/i]) {
+    await page.getByRole('button', { name: label }).click();
+    await page.waitForTimeout(180);
+  }
+
+  // 5. Held Boba Tea & Cake (NO ground prop, NO toast, 4 held props)
+  await page.getByRole('button', { name: /^Props$/i }).click();
+  await page.getByRole('button', { name: /Boba Tea/i }).click();
+  await page.waitForTimeout(450);
+  const dbgBoba = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
+  if (dbgBoba.hasGroundProp || dbgBoba.heldPropCount !== 4) {
+    throw new Error(`Expected 4 held Boba props and no ground prop, got ${JSON.stringify(dbgBoba)}`);
+  }
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v22-04-held-boba.png` });
+
+  await page.getByRole('button', { name: /Cake/i }).click();
+  await page.waitForTimeout(450);
+  const dbgCake = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
+  if (dbgCake.hasGroundProp || dbgCake.heldPropCount !== 4) {
+    throw new Error(`Expected 4 held Cake props and no ground prop, got ${JSON.stringify(dbgCake)}`);
+  }
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v22-05-held-cake.png` });
+  await page.getByRole('button', { name: /^Clear$/i }).click();
+  await page.waitForTimeout(200);
+
+  // 6. Spam Tap & Recall Anti-Float Check + Attached Dog Legs Check
   await page.getByRole('button', { name: /^Toys$/i }).click();
-  await page.getByRole('button', { name: /Laser/i }).click();
+  let maxRootY = 0;
+  for (let i = 0; i < 6; i++) {
+    await page.getByRole('button', { name: /Recall/i }).click();
+    await page.waitForTimeout(90);
+    const dbg = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
+    for (const c of dbg.characters) {
+      if (c.y > maxRootY) maxRootY = c.y;
+      if (c.kind === 'puppy' && Math.abs(c.legDeltaY - 0.06) > 0.08) {
+        throw new Error(`Puppy ${c.id} leg detached! legDeltaY=${c.legDeltaY}`);
+      }
+    }
+  }
+  if (maxRootY > 0.5) {
+    throw new Error(`Spam Recall caused character to float too high: maxRootY=${maxRootY}`);
+  }
+
+  // 7. Ball Fetch & Return Check
+  await page.getByRole('button', { name: /Ball/i }).click();
+  let sawThrown = false;
+  let sawCarried = false;
+  for (let i = 0; i < 35; i++) {
+    await page.waitForTimeout(180);
+    const dbg = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
+    if (dbg.ballPhase === 'thrown') sawThrown = true;
+    if (dbg.ballPhase === 'carried') sawCarried = true;
+    if (sawCarried && (dbg.ballPhase === 'dropped' || dbg.ballPhase === null)) break;
+  }
+  if (!sawThrown || !sawCarried) {
+    throw new Error(`Ball fetch sequence failed: sawThrown=${sawThrown}, sawCarried=${sawCarried}`);
+  }
+
+  // 8. Select All 6 + No-Drag Check + Laser Compaction Stress
   await page.getByTestId('controls-toggle-btn').click(); // close drawer
+  await page.getByTestId('squad-toggle-btn').click();
+  await page.getByRole('button', { name: /✨ All/i }).click();
+  await page.getByTestId('squad-toggle-btn').click();
+  await page.waitForTimeout(500);
+
+  // Try swiping horizontally across stage -> worldPos MUST stay {x: 0, y: 0}
   await page.mouse.move(180, 420);
   await page.mouse.down();
-  await page.mouse.move(195, 430);
+  await page.mouse.move(320, 420, { steps: 8 });
+  await page.mouse.up();
+  await page.waitForTimeout(200);
+  const dbgNoDrag = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
+  if (dbgNoDrag.worldPos.x !== 0 || dbgNoDrag.worldPos.y !== 0) {
+    throw new Error(`Drag should be disabled! worldPos=${JSON.stringify(dbgNoDrag.worldPos)}`);
+  }
+
+  // Laser mode spacing stress
+  await page.getByTestId('controls-toggle-btn').click();
+  await page.getByRole('button', { name: /Laser/i }).click();
+  await page.getByTestId('controls-toggle-btn').click();
+  await page.mouse.move(180, 440);
+  await page.mouse.down();
+  await page.mouse.move(195, 445);
   await page.mouse.up();
   await page.waitForTimeout(1600);
   const dbgLaser = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
-  if (dbgLaser.minPairwiseDist < 0.32) {
+  if (dbgLaser.minPairwiseDist < 0.34) {
     throw new Error(`Characters compacted too closely in Laser mode: minDist=${dbgLaser.minPairwiseDist}`);
   }
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/v21-03-laser-spacing.png` });
+  for (const c of dbgLaser.characters) {
+    if (Math.abs(c.ndcX) > 1.0) {
+      throw new Error(`Character ${c.id} crossed screen edge during Laser: ndcX=${c.ndcX}`);
+    }
+  }
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v22-06-all6-laser.png` });
 
   // Turn off laser
   await page.getByTestId('controls-toggle-btn').click();
   await page.getByRole('button', { name: /Laser/i }).click();
   await page.getByTestId('controls-toggle-btn').click();
 
-  // 5. Test Virtual Gravity Tilt (90°) inside Portrait-locked 360x800 + instant snap upright landscape Polaroid!
+  // 9. Virtual Tilt 90° + Upright Landscape Polaroid + Native 844x390 Landscape
   await page.getByTestId('tilt-toggle-btn').click();
-  await page.waitForTimeout(700);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/v21-04-virtual-tilt-90.png` });
+  await page.waitForTimeout(600);
   await page.getByRole('button', { name: /Take photo/i }).click();
   await page.getByTestId('snap-saved-toast').waitFor({ timeout: 5000 });
-
-  // Verify the saved Polaroid is wider than tall (landscape upright!)
   const snapDims = await page.evaluate(async () => {
     const raw = localStorage.getItem('coles_petpeeve_snaps_v1');
     const snaps = JSON.parse(raw || '[]');
@@ -149,34 +266,29 @@ try {
     });
   });
   if (!snapDims || snapDims.w <= snapDims.h) {
-    throw new Error(`Expected rotated landscape Polaroid (w > h), got ${JSON.stringify(snapDims)}`);
+    throw new Error(`Expected landscape Polaroid (w > h), got ${JSON.stringify(snapDims)}`);
   }
 
-  // Test optional Doodle button from toast
-  await page.getByTestId('snap-saved-toast').getByRole('button', { name: /Doodle/i }).click();
-  await page.getByRole('button', { name: /^Save$/i }).waitFor({ timeout: 5000 });
-  await page.getByRole('button', { name: /^Save$/i }).click();
-  await page.waitForTimeout(300);
-
-  // Reset tilt back to Auto
+  // Reset tilt back to Auto & test Native Landscape 844x390
   await page.getByTestId('tilt-toggle-btn').click();
   await page.getByTestId('tilt-toggle-btn').click();
   await page.getByTestId('tilt-toggle-btn').click();
-
-  // 6. Test Native OS Landscape (844x390) + Right-side Shutter Rail
   await page.setViewportSize({ width: 844, height: 390 });
   await page.waitForTimeout(700);
-  const railVisible = await page.getByTestId('landscape-shutter-rail').isVisible();
-  if (!railVisible) {
+  if (!(await page.getByTestId('landscape-shutter-rail').isVisible())) {
     throw new Error('Expected landscape-shutter-rail in 844x390 landscape viewport');
   }
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/v21-05-native-landscape.png` });
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v22-07-native-landscape.png` });
 
   if (errors.length > 0) {
     throw new Error(`Console/Page errors detected:\n${errors.join('\n')}`);
   }
 
-  console.log('V2.1 FULL VERIFICATION PASSED:', {
+  console.log('V2.2 FULL VERIFICATION PASSED:', {
+    camRecovered,
+    maxRootY: maxRootY.toFixed(3),
+    sawThrown,
+    sawCarried,
     minLaserDist: dbgLaser.minPairwiseDist.toFixed(3),
     tiltedPolaroidDims: snapDims,
   });

@@ -63,6 +63,10 @@ export default function App() {
   const stageRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
+  const cameraWantedRef = useRef(false);
+  const cameraRestartingRef = useRef(false);
+  const wasHiddenRef = useRef(false);
+  const facingModeRef = useRef<'environment' | 'user'>('environment');
   const sceneRef = useRef<PetSceneManager | null>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const recordRafRef = useRef<number>(0);
@@ -126,11 +130,9 @@ export default function App() {
   const [toastMsg, setToastMsg] = useState<string | null>(null);
   const [fxEvents, setFxEvents] = useState<Array<ScreenFxEvent & { id: number }>>([]);
   const fxIdRef = useRef(0);
-  const dragRef = useRef<{ active: boolean; startX: number; startY: number; moved: boolean }>({
-    active: false,
+  const tapRef = useRef<{ startX: number; startY: number }>({
     startX: 0,
     startY: 0,
-    moved: false,
   });
 
   const showToast = useCallback((msg: string) => {
@@ -274,26 +276,47 @@ export default function App() {
 
   const stopCamera = useCallback(() => {
     if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
+      streamRef.current.getTracks().forEach((t) => {
+        t.onended = null;
+        t.stop();
+      });
       streamRef.current = null;
+    }
+    if (videoRef.current) {
+      videoRef.current.srcObject = null;
     }
     setCameraActive(false);
   }, []);
 
   const startCamera = useCallback(
     async (mode: 'environment' | 'user') => {
+      facingModeRef.current = mode;
+      if (cameraRestartingRef.current) return;
       if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
         setCameraError('Camera unavailable here — using Studio Backdrop.');
         setStudioMode(true);
         return;
       }
+      cameraRestartingRef.current = true;
       stopCamera();
       try {
         const stream = await navigator.mediaDevices.getUserMedia({
           video: { facingMode: { ideal: mode }, width: { ideal: 1280 }, height: { ideal: 720 } },
           audio: false,
         });
+        if (!cameraWantedRef.current) {
+          stream.getTracks().forEach((t) => t.stop());
+          return;
+        }
         streamRef.current = stream;
+        const [videoTrack] = stream.getVideoTracks();
+        if (videoTrack) {
+          videoTrack.onended = () => {
+            if (cameraWantedRef.current && document.visibilityState === 'visible') {
+              void startCamera(facingModeRef.current);
+            }
+          };
+        }
         if (videoRef.current) {
           videoRef.current.srcObject = stream;
           await videoRef.current.play().catch(() => {});
@@ -304,13 +327,49 @@ export default function App() {
       } catch {
         setCameraError('Camera permission denied — switched to Studio Backdrop.');
         setStudioMode(true);
+      } finally {
+        cameraRestartingRef.current = false;
       }
     },
     [stopCamera]
   );
 
+  // Resume WebGL clock + live camera stream automatically after app background/foreground switch
+  useEffect(() => {
+    const resumeApp = () => {
+      if (document.visibilityState === 'hidden') {
+        wasHiddenRef.current = true;
+        return;
+      }
+      sceneRef.current?.handleVisibilityResume();
+      if (!cameraWantedRef.current) {
+        wasHiddenRef.current = false;
+        return;
+      }
+      const stream = streamRef.current;
+      const track = stream?.getVideoTracks()[0];
+      const video = videoRef.current;
+      const trackDead = !track || track.readyState !== 'live';
+      const videoStalled = !video || video.paused || video.ended || !video.srcObject;
+      if (wasHiddenRef.current || trackDead || videoStalled) {
+        wasHiddenRef.current = false;
+        void startCamera(facingModeRef.current);
+      }
+    };
+
+    document.addEventListener('visibilitychange', resumeApp);
+    window.addEventListener('pageshow', resumeApp);
+    window.addEventListener('focus', resumeApp);
+    return () => {
+      document.removeEventListener('visibilitychange', resumeApp);
+      window.removeEventListener('pageshow', resumeApp);
+      window.removeEventListener('focus', resumeApp);
+    };
+  }, [startCamera]);
+
   useEffect(() => {
     return () => {
+      cameraWantedRef.current = false;
       stopCamera();
       if (recordRafRef.current) cancelAnimationFrame(recordRafRef.current);
       if (recorderRef.current && recorderRef.current.state !== 'inactive') {
@@ -321,6 +380,7 @@ export default function App() {
 
   const handleStartLiveCamera = () => {
     setShowWelcome(false);
+    cameraWantedRef.current = true;
     // Request iOS Safari motion permission cleanly on user gesture if available
     const devMotion = DeviceMotionEvent as unknown as {
       requestPermission?: () => Promise<'granted' | 'denied'>;
@@ -546,33 +606,17 @@ export default function App() {
               sceneRef.current?.moveLaserPointer(e.clientX, e.clientY);
               return;
             }
-            dragRef.current = {
-              active: true,
-              startX: e.clientX,
-              startY: e.clientY,
-              moved: false,
-            };
+            tapRef.current = { startX: e.clientX, startY: e.clientY };
           }}
           onPointerMove={(e) => {
             if (laserActive) {
               sceneRef.current?.moveLaserPointer(e.clientX, e.clientY);
-              return;
-            }
-            if (!dragRef.current.active) return;
-            const dx = e.clientX - dragRef.current.startX;
-            const dy = e.clientY - dragRef.current.startY;
-            if (Math.hypot(dx, dy) > 8) {
-              dragRef.current.moved = true;
-              sceneRef.current?.nudgeWorld(dx, dy);
-              dragRef.current.startX = e.clientX;
-              dragRef.current.startY = e.clientY;
             }
           }}
           onPointerUp={(e) => {
             if (laserActive) return;
-            const wasMoved = dragRef.current.moved;
-            dragRef.current.active = false;
-            if (!wasMoved) {
+            const dist = Math.hypot(e.clientX - tapRef.current.startX, e.clientY - tapRef.current.startY);
+            if (dist <= 16) {
               sceneRef.current?.handleTap(e.clientX, e.clientY);
             }
           }}
@@ -608,8 +652,10 @@ export default function App() {
           studioMode={studioMode}
           onToggleStudio={() => {
             if (studioMode) {
+              cameraWantedRef.current = true;
               void startCamera(facingMode);
             } else {
+              cameraWantedRef.current = false;
               stopCamera();
               setStudioMode(true);
             }
@@ -736,7 +782,6 @@ export default function App() {
           onTossTreat={() => sceneRef.current?.tossTreat()}
           onWhistlePose={() => {
             sceneRef.current?.whistleRecall();
-            sceneRef.current?.triggerAllPose();
           }}
           laserActive={laserActive}
           onToggleLaser={() => {
@@ -757,20 +802,18 @@ export default function App() {
           nailongExpr={nailongExpr}
           onSelectNailongExpr={(expr) => {
             setNailongExpr(expr);
-            setActiveSquad((prev) => (prev.includes('nailong') ? prev : [...prev, 'nailong']));
-            window.setTimeout(() => sceneRef.current?.setNailongExpression(expr), 40);
+            sceneRef.current?.setSquadExpression(expr);
           }}
           onNailongAction={(action) => {
-            setActiveSquad((prev) => (prev.includes('nailong') ? prev : [...prev, 'nailong']));
-            window.setTimeout(() => sceneRef.current?.triggerNailongAction(action), 40);
+            const ok = sceneRef.current?.triggerSquadAction(action);
+            if (action === 'sneeze' && !ok) {
+              showToast('Add Nailong to squad for Fire Sneeze! 🦖🔥');
+            }
           }}
           activeProp={activeProp}
           onSelectProp={(prop) => {
             setActiveProp(prop);
             sceneRef.current?.spawnProp(prop);
-            if (prop === 'boba') {
-              showToast('Nailong spotted Boba Milk Tea!! 😍🧋');
-            }
           }}
           onStartFourCut={() => void handleStartFourCut()}
           fourCutActive={Boolean(fourCutStep)}
@@ -786,8 +829,7 @@ export default function App() {
               MATCH_FACE_CHALLENGES[Math.floor(Math.random() * MATCH_FACE_CHALLENGES.length)];
             setMatchChallenge(pick);
             setNailongExpr(pick.id);
-            setActiveSquad((prev) => (prev.includes('nailong') ? prev : [...prev, 'nailong']));
-            window.setTimeout(() => sceneRef.current?.setNailongExpression(pick.id), 40);
+            sceneRef.current?.setSquadExpression(pick.id);
           }}
           onToggleBubblesText={() => setBubblesTextActive((v) => !v)}
           bubblesTextActive={bubblesTextActive}

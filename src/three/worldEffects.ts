@@ -179,6 +179,105 @@ export function buildPropMesh(propId: PropItemId, gradientMap: THREE.DataTexture
   return g;
 }
 
+export function buildHeldPropMesh(
+  propId: 'boba' | 'cake',
+  gradientMap: THREE.DataTexture
+): THREE.Group {
+  const g = new THREE.Group();
+
+  if (propId === 'boba') {
+    const cup = createOutlinedToonMesh(
+      new THREE.CylinderGeometry(0.052, 0.038, 0.125, 16),
+      '#fde68a',
+      gradientMap,
+      1.07,
+      false
+    );
+    cup.position.y = 0.045;
+    g.add(cup);
+
+    const pearlsBand = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.041, 0.039, 0.026, 14),
+      new THREE.MeshBasicMaterial({ color: '#3f2618' })
+    );
+    pearlsBand.position.y = -0.002;
+    g.add(pearlsBand);
+
+    const lid = createOutlinedToonMesh(
+      new THREE.SphereGeometry(0.052, 14, 10, 0, Math.PI * 2, 0, Math.PI / 2),
+      '#f8fafc',
+      gradientMap,
+      1.06,
+      false
+    );
+    lid.position.y = 0.107;
+    g.add(lid);
+
+    const straw = createOutlinedToonMesh(
+      new THREE.CylinderGeometry(0.009, 0.009, 0.095, 8),
+      '#fb7185',
+      gradientMap,
+      1.08,
+      false
+    );
+    straw.position.set(0.011, 0.145, 0);
+    straw.rotation.z = -0.16;
+    g.add(straw);
+    return g;
+  }
+
+  // Mini Birthday Cake on tiny saucer
+  const plate = createOutlinedToonMesh(
+    new THREE.CylinderGeometry(0.072, 0.062, 0.012, 16),
+    '#f8fafc',
+    gradientMap,
+    1.06,
+    false
+  );
+  plate.position.y = 0.006;
+  g.add(plate);
+
+  const cakeBase = createOutlinedToonMesh(
+    new THREE.CylinderGeometry(0.056, 0.058, 0.055, 16),
+    '#fbcfe8',
+    gradientMap,
+    1.07,
+    false
+  );
+  cakeBase.position.y = 0.04;
+  g.add(cakeBase);
+
+  const icing = createOutlinedToonMesh(
+    new THREE.CylinderGeometry(0.059, 0.059, 0.02, 16),
+    '#fff1f2',
+    gradientMap,
+    1.06,
+    false
+  );
+  icing.position.y = 0.072;
+  g.add(icing);
+
+  const candle = createOutlinedToonMesh(
+    new THREE.CylinderGeometry(0.007, 0.007, 0.042, 8),
+    '#38bdf8',
+    gradientMap,
+    1.08,
+    false
+  );
+  candle.position.y = 0.102;
+  g.add(candle);
+
+  const flame = new THREE.Mesh(
+    new THREE.SphereGeometry(0.011, 8, 8),
+    new THREE.MeshBasicMaterial({ color: '#fde047' })
+  );
+  flame.scale.set(0.8, 1.4, 0.8);
+  flame.position.y = 0.132;
+  g.add(flame);
+
+  return g;
+}
+
 export function buildBubbleMesh(): THREE.Group {
   const g = new THREE.Group();
   const sphere = new THREE.Mesh(

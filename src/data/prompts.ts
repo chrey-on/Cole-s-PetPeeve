@@ -36,5 +36,5 @@ export const MATCH_FACE_CHALLENGES: MatchFaceChallenge[] = [
   { id: 'happy', label: 'Big Happy Smile!', emoji: '😄', hint: 'Biggest grin for the camera!' },
   { id: 'hearts', label: 'Heart Eyes!', emoji: '😍', hint: 'Give your cutest love look!' },
   { id: 'pout', label: 'Grumpy Pout!', emoji: '😤', hint: 'Puff those cheeks!' },
-  { id: 'smug', label: 'Smug Wink!', emoji: '😏', hint: 'Give a cheeky side-eye!' },
+  { id: 'starry', label: 'Starry-Eyed!', emoji: '🤩', hint: 'Open wide and shine bright!' },
 ];

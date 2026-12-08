@@ -38,6 +38,16 @@ export function saveSnap(dataUrl: string): SavedSnap[] {
   return current;
 }
 
+export function updateSnap(id: string, dataUrl: string): SavedSnap[] {
+  const next = loadSnaps().map((s) => (s.id === id ? { ...s, dataUrl } : s));
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(next));
+  } catch {
+    // Ignore storage error
+  }
+  return next;
+}
+
 export function deleteSnap(id: string): SavedSnap[] {
   const next = loadSnaps().filter((s) => s.id !== id);
   try {

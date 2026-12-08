@@ -1,5 +1,6 @@
 import { FILTER_MAP, type FilterId } from '../data/filters';
 import type { StudioBackdropId } from '../components/CameraOverlayHud';
+import type { VirtualTiltDeg } from '../three/petScene';
 
 export interface SpeechBubbleBake {
   x: number;
@@ -17,6 +18,7 @@ export interface CompositeCaptureOptions {
   studioBackdrop: StudioBackdropId;
   polaroidFrame: boolean;
   speechBubbles?: SpeechBubbleBake[];
+  virtualTilt?: VirtualTiltDeg;
 }
 
 const STUDIO_GRADIENTS: Record<StudioBackdropId, [string, string, string]> = {
@@ -66,7 +68,6 @@ function drawSpeechBubbles(
   bubbles: SpeechBubbleBake[],
   cw: number,
   ch: number,
-  pad: number,
   rectW: number,
   rectH: number
 ): void {
@@ -78,13 +79,13 @@ function drawSpeechBubbles(
   ctx.textBaseline = 'middle';
 
   for (const b of bubbles) {
-    const px = pad + b.x * scaleX;
-    const py = pad + b.y * scaleY;
+    const px = b.x * scaleX;
+    const py = b.y * scaleY;
     const metrics = ctx.measureText(b.text);
     const bw = Math.min(cw - 40, metrics.width + 36);
     const bh = 50;
-    const bx = Math.max(pad + 12, Math.min(pad + cw - bw - 12, px - bw / 2));
-    const by = Math.max(pad + 12, py - bh - 12);
+    const bx = Math.max(12, Math.min(cw - bw - 12, px - bw / 2));
+    const by = Math.max(12, py - bh - 12);
 
     ctx.fillStyle = '#fffdf7';
     ctx.strokeStyle = '#3f2618';
@@ -107,25 +108,12 @@ export async function captureCompositePng(opts: CompositeCaptureOptions): Promis
   const cw = Math.max(320, Math.round(rect.width * dpr));
   const ch = Math.max(240, Math.round(rect.height * dpr));
 
-  const pad = opts.polaroidFrame ? Math.round(Math.min(cw, ch) * 0.055) : 0;
-  const bottomPad = opts.polaroidFrame ? Math.round(Math.min(cw, ch) * 0.14) : 0;
-
-  const out = document.createElement('canvas');
-  out.width = cw + pad * 2;
-  out.height = ch + pad + bottomPad;
-  const ctx = out.getContext('2d');
-  if (!ctx) return '';
-
-  if (opts.polaroidFrame) {
-    ctx.fillStyle = '#fffdf7';
-    ctx.fillRect(0, 0, out.width, out.height);
-  }
-
-  ctx.save();
-  ctx.translate(pad, pad);
-  ctx.beginPath();
-  ctx.rect(0, 0, cw, ch);
-  ctx.clip();
+  // Render raw unframed viewport first
+  const rawCanvas = document.createElement('canvas');
+  rawCanvas.width = cw;
+  rawCanvas.height = ch;
+  const rawCtx = rawCanvas.getContext('2d');
+  if (!rawCtx) return '';
 
   const filterPreset = FILTER_MAP[opts.filterId];
   const hasLiveVideo =
@@ -135,34 +123,67 @@ export async function captureCompositePng(opts: CompositeCaptureOptions): Promis
     opts.video.videoWidth > 0;
 
   if (hasLiveVideo && opts.video) {
-    drawVideoCover(ctx, opts.video, cw, ch, opts.mirrored, filterPreset.cssFilter);
+    drawVideoCover(rawCtx, opts.video, cw, ch, opts.mirrored, filterPreset.cssFilter);
   } else {
     const [topCol, midCol, botCol] = STUDIO_GRADIENTS[opts.studioBackdrop];
-    const grad = ctx.createLinearGradient(0, 0, 0, ch);
+    const grad = rawCtx.createLinearGradient(0, 0, 0, ch);
     grad.addColorStop(0, topCol);
     grad.addColorStop(0.62, midCol);
     grad.addColorStop(1, botCol);
-    ctx.fillStyle = grad;
-    ctx.fillRect(0, 0, cw, ch);
+    rawCtx.fillStyle = grad;
+    rawCtx.fillRect(0, 0, cw, ch);
   }
 
-  ctx.drawImage(opts.webglCanvas, 0, 0, cw, ch);
-  ctx.restore();
+  rawCtx.drawImage(opts.webglCanvas, 0, 0, cw, ch);
 
   if (opts.speechBubbles && opts.speechBubbles.length > 0) {
-    drawSpeechBubbles(ctx, opts.speechBubbles, cw, ch, pad, rect.width, rect.height);
+    drawSpeechBubbles(rawCtx, opts.speechBubbles, cw, ch, rect.width, rect.height);
   }
+
+  // Rotate upright if captured with gravity/virtual landscape tilt
+  const tilt = opts.virtualTilt ?? 0;
+  let sceneCanvas = rawCanvas;
+  if (tilt !== 0) {
+    const rotCanvas = document.createElement('canvas');
+    rotCanvas.width = ch;
+    rotCanvas.height = cw;
+    const rotCtx = rotCanvas.getContext('2d');
+    if (rotCtx) {
+      rotCtx.translate(rotCanvas.width / 2, rotCanvas.height / 2);
+      rotCtx.rotate((-tilt * Math.PI) / 180);
+      rotCtx.drawImage(rawCanvas, -cw / 2, -ch / 2);
+      sceneCanvas = rotCanvas;
+    }
+  }
+
+  const finalW = sceneCanvas.width;
+  const finalH = sceneCanvas.height;
+  const pad = opts.polaroidFrame ? Math.round(Math.min(finalW, finalH) * 0.055) : 0;
+  const bottomPad = opts.polaroidFrame ? Math.round(Math.min(finalW, finalH) * 0.14) : 0;
+
+  const out = document.createElement('canvas');
+  out.width = finalW + pad * 2;
+  out.height = finalH + pad + bottomPad;
+  const ctx = out.getContext('2d');
+  if (!ctx) return '';
+
+  if (opts.polaroidFrame) {
+    ctx.fillStyle = '#fffdf7';
+    ctx.fillRect(0, 0, out.width, out.height);
+  }
+
+  ctx.drawImage(sceneCanvas, pad, pad);
 
   if (opts.polaroidFrame) {
     ctx.strokeStyle = 'rgba(28, 25, 23, 0.12)';
     ctx.lineWidth = 2;
-    ctx.strokeRect(pad, pad, cw, ch);
+    ctx.strokeRect(pad, pad, finalW, finalH);
 
     ctx.fillStyle = '#44403c';
-    ctx.font = `700 ${Math.round(Math.min(cw, ch) * 0.04)}px "Fredoka", "Nunito", sans-serif`;
+    ctx.font = `700 ${Math.round(Math.min(finalW, finalH) * 0.04)}px "Fredoka", "Nunito", sans-serif`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    const captionY = pad + ch + bottomPad * 0.52;
+    const captionY = pad + finalH + bottomPad * 0.52;
     ctx.fillText("Cole's PetPeeve ♥", out.width / 2, captionY);
   }
 
@@ -210,7 +231,6 @@ export async function composeFourCutStrip(
   const canvas = document.createElement('canvas');
 
   if (isLandscape) {
-    // 2x2 Landscape Photobooth Grid
     const cellW = 540;
     const cellH = 300;
     const gap = 24;
@@ -247,7 +267,6 @@ export async function composeFourCutStrip(
     ctx.textAlign = 'center';
     ctx.fillText("Cole's PetPeeve • 4-Cut Barkada ♥", canvas.width / 2, canvas.height - 46);
   } else {
-    // 1x4 Vertical Life4Cuts Strip
     const cellW = 460;
     const cellH = 420;
     const gap = 24;

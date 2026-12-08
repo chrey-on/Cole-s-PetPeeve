@@ -49,7 +49,7 @@ export function initPwaUpdater(): void {
 
   let refreshing = false;
   navigator.serviceWorker.addEventListener('controllerchange', () => {
-    if (refreshing) return;
+    if (!navigator.serviceWorker.controller || refreshing) return;
     refreshing = true;
     window.location.reload();
   });

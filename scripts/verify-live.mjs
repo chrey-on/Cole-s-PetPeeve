@@ -57,7 +57,7 @@ try {
 
   const errors = [];
   const context = await browser.newContext({
-    viewport: { width: 390, height: 844 },
+    viewport: { width: 360, height: 800 }, // Narrow 20:9 phone portrait
     permissions: ['camera'],
   });
   const page = await context.newPage();
@@ -67,75 +67,119 @@ try {
   });
 
   await page.goto('http://127.0.0.1:4194/', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(500);
+
+  await page.getByRole('button', { name: /Open Camera/i }).click();
   await page.waitForTimeout(600);
 
-  // Dismiss welcome modal
-  const startBtn = page.getByRole('button', { name: /Open Camera/i });
-  await startBtn.click();
-  await page.waitForTimeout(700);
-
-  // Switch to Studio Mode for crisp, reliable visual inspection
+  // Switch to Studio Mode for crisp visual inspection
   await page.getByRole('button', { name: /Switch to studio backdrop/i }).click();
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(600);
 
-  // 1. All 6 characters in Portrait
+  // 1. Verify Minimal HUD on launch (drawers closed, zero edge clipping, normal smiles)
+  if (await page.getByTestId('controls-drawer').isVisible()) {
+    throw new Error('Controls drawer should be closed by default for minimal HUD!');
+  }
+  if (await page.getByTestId('squad-popover').isVisible()) {
+    throw new Error('Squad popover should be closed by default!');
+  }
+  const dbgInit = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
+  for (const c of dbgInit.characters) {
+    if (Math.abs(c.ndcX) > 0.98) {
+      throw new Error(`Character ${c.id} clipped screen edge in 360x800 portrait: ndcX=${c.ndcX}`);
+    }
+  }
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v21-01-minimal-portrait.png` });
+
+  // 2. Open Squad Popover -> select All 6 -> verify zero edge clipping
+  await page.getByTestId('squad-toggle-btn').click();
   await page.getByRole('button', { name: /✨ All/i }).click();
-  await page.waitForTimeout(700);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/v2-01-all6-portrait.png` });
+  await page.waitForTimeout(600);
+  const dbgAll6 = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
+  for (const c of dbgAll6.characters) {
+    if (Math.abs(c.ndcX) > 1.0) {
+      throw new Error(`All-6 character ${c.id} crossed screen edge: ndcX=${c.ndcX}`);
+    }
+  }
+  await page.getByTestId('squad-toggle-btn').click();
 
-  // 2. Couple Cozy Hug Skit + Hearts Weather FX
-  await page.getByRole('button', { name: /^Couple$/i }).click();
-  await page.getByRole('button', { name: /Cozy Hug/i }).click();
-  await page.waitForTimeout(900);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/v2-02-couple-hug.png` });
-
-  // 3. Nailong Boba Milk Tea (Heart-Eyes) — isolate Nailong+You+Cole so Nailong is front & center
-  await page.getByRole('button', { name: /Sunny/i }).click();
-  await page.getByRole('button', { name: /Mochi/i }).click();
-  await page.getByRole('button', { name: /Bruno/i }).click();
-  await page.getByRole('button', { name: /^Props$/i }).click();
-  await page.getByRole('button', { name: /Boba Milk Tea/i }).click();
-  await page.waitForTimeout(700);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/v2-03-nailong-boba.png` });
-  await page.getByRole('button', { name: /✨ All/i }).click();
-  await page.waitForTimeout(400);
-
-  // Clear prop & test Moods
-  await page.getByRole('button', { name: /^Clear$/i }).click();
+  // 3. Test Nailong Moods (Smug horizontal eyebrows + smile, then Sleepy 'o' mouth)
+  await page.getByTestId('controls-toggle-btn').click();
   await page.getByRole('button', { name: /^Moods$/i }).click();
-  await page.getByRole('button', { name: /Fire Sneeze/i }).click();
-  await page.waitForTimeout(400);
-
-  // 4. Bestie Creator + Save
-  await page.getByRole('button', { name: /Bestie/i }).click();
-  await page.getByRole('button', { name: /Spawn Bestie into Squad/i }).click();
+  await page.getByRole('button', { name: /Smug/i }).click();
   await page.waitForTimeout(500);
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v21-02-nailong-smug.png` });
 
-  // 5. Party Games: Speech Bubbles + 4-Cut Photobooth + Doodle Save
-  await page.getByRole('button', { name: /^Party$/i }).click();
-  await page.getByRole('button', { name: /Speech Bubbles/i }).click();
-  await page.waitForTimeout(500);
-  await page.getByRole('button', { name: /4-Cut Strip/i }).click();
-  await page.getByRole('button', { name: /^Save$/i }).waitFor({ timeout: 15000 });
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/v2-04-4cut-doodle.png` });
+  // 4. Test Laser Mode + verify continuous collision separation (no compacting/merging)
+  await page.getByRole('button', { name: /^Toys$/i }).click();
+  await page.getByRole('button', { name: /Laser/i }).click();
+  await page.getByTestId('controls-toggle-btn').click(); // close drawer
+  await page.mouse.move(180, 420);
+  await page.mouse.down();
+  await page.mouse.move(195, 430);
+  await page.mouse.up();
+  await page.waitForTimeout(1600);
+  const dbgLaser = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
+  if (dbgLaser.minPairwiseDist < 0.32) {
+    throw new Error(`Characters compacted too closely in Laser mode: minDist=${dbgLaser.minPairwiseDist}`);
+  }
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v21-03-laser-spacing.png` });
+
+  // Turn off laser
+  await page.getByTestId('controls-toggle-btn').click();
+  await page.getByRole('button', { name: /Laser/i }).click();
+  await page.getByTestId('controls-toggle-btn').click();
+
+  // 5. Test Virtual Gravity Tilt (90°) inside Portrait-locked 360x800 + instant snap upright landscape Polaroid!
+  await page.getByTestId('tilt-toggle-btn').click();
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v21-04-virtual-tilt-90.png` });
+  await page.getByRole('button', { name: /Take photo/i }).click();
+  await page.getByTestId('snap-saved-toast').waitFor({ timeout: 5000 });
+
+  // Verify the saved Polaroid is wider than tall (landscape upright!)
+  const snapDims = await page.evaluate(async () => {
+    const raw = localStorage.getItem('coles_petpeeve_snaps_v1');
+    const snaps = JSON.parse(raw || '[]');
+    if (!snaps.length) return null;
+    return new Promise((resolve) => {
+      const img = new Image();
+      img.onload = () => resolve({ w: img.width, h: img.height });
+      img.src = snaps[0].dataUrl;
+    });
+  });
+  if (!snapDims || snapDims.w <= snapDims.h) {
+    throw new Error(`Expected rotated landscape Polaroid (w > h), got ${JSON.stringify(snapDims)}`);
+  }
+
+  // Test optional Doodle button from toast
+  await page.getByTestId('snap-saved-toast').getByRole('button', { name: /Doodle/i }).click();
+  await page.getByRole('button', { name: /^Save$/i }).waitFor({ timeout: 5000 });
   await page.getByRole('button', { name: /^Save$/i }).click();
-  await page.waitForTimeout(400);
+  await page.waitForTimeout(300);
 
-  // 6. Landscape Widescreen Mode (844x390) + Right-side Shutter Rail
+  // Reset tilt back to Auto
+  await page.getByTestId('tilt-toggle-btn').click();
+  await page.getByTestId('tilt-toggle-btn').click();
+  await page.getByTestId('tilt-toggle-btn').click();
+
+  // 6. Test Native OS Landscape (844x390) + Right-side Shutter Rail
   await page.setViewportSize({ width: 844, height: 390 });
-  await page.waitForTimeout(800);
+  await page.waitForTimeout(700);
   const railVisible = await page.getByTestId('landscape-shutter-rail').isVisible();
   if (!railVisible) {
-    throw new Error('Expected landscape-shutter-rail to be visible in 844x390 landscape viewport');
+    throw new Error('Expected landscape-shutter-rail in 844x390 landscape viewport');
   }
-  await page.screenshot({ path: `${SCREENSHOT_DIR}/v2-05-landscape-all6.png` });
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v21-05-native-landscape.png` });
 
   if (errors.length > 0) {
     throw new Error(`Console/Page errors detected:\n${errors.join('\n')}`);
   }
 
-  console.log('VERIFICATION PASSED: Portrait + Landscape + All 6 + Skits + Nailong + Bestie + 4-Cut!');
+  console.log('V2.1 FULL VERIFICATION PASSED:', {
+    minLaserDist: dbgLaser.minPairwiseDist.toFixed(3),
+    tiltedPolaroidDims: snapDims,
+  });
 } finally {
   if (browser) await browser.close();
   try {

@@ -143,8 +143,12 @@ export function attachBoneAccessory(
       false
     );
     group.add(lensL, lensR, bridge);
-    // Seated directly over the puppy's eyes on headAttach
-    group.position.set(0, -0.168, 0.215);
+    // Seated directly over the character's eyes on headAttach
+    if (rig.kind === 'puppy') {
+      group.position.set(0, -0.168, 0.215);
+    } else {
+      group.position.set(0, -0.19, 0.228);
+    }
     rig.headAttach.add(group);
   } else if (accId === 'strawberry') {
     const cap = createOutlinedToonMesh(

@@ -21,7 +21,7 @@ import {
 } from './data/prompts';
 import { FILTER_MAP, type FilterId } from './data/filters';
 import type { AccessoryId } from './three/accessories';
-import { PetSceneManager, type ScreenFxEvent } from './three/petScene';
+import { PetSceneManager, type ScreenFxEvent, type VirtualTiltDeg } from './three/petScene';
 import {
   captureCompositePng,
   composeFourCutStrip,
@@ -29,13 +29,20 @@ import {
   saveOrShareDataUrl,
   type SpeechBubbleBake,
 } from './services/captureComposite';
-import { deleteSnap, loadSnaps, saveSnap, type SavedSnap } from './services/galleryStore';
+import {
+  deleteSnap,
+  loadSnaps,
+  saveSnap,
+  updateSnap,
+  type SavedSnap,
+} from './services/galleryStore';
 import { soundEngine } from './services/soundEngine';
 import { subscribePwaUpdate, type PwaUpdateState } from './services/pwaUpdater';
 import {
   CameraTopBar,
   ScreenFxLayer,
   type StudioBackdropId,
+  type TiltMode,
 } from './components/CameraOverlayHud';
 import { ControlTray, type TrayTab } from './components/ControlTray';
 import { GalleryModal } from './components/GalleryModal';
@@ -63,6 +70,10 @@ export default function App() {
   const [isLandscape, setIsLandscape] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth > window.innerHeight * 1.05 : false
   );
+  const [tiltMode, setTiltMode] = useState<TiltMode>('auto');
+  const [virtualTilt, setVirtualTilt] = useState<VirtualTiltDeg>(0);
+  const [hudHidden, setHudHidden] = useState(false);
+
   const [pwaState, setPwaState] = useState<PwaUpdateState>({
     updateReady: false,
     justUpdated: false,
@@ -71,6 +82,7 @@ export default function App() {
 
   const [besties, setBesties] = useState<BestieConfig[]>(() => loadBesties());
   const [activeSquad, setActiveSquad] = useState<CharacterId[]>(['sunny', 'nailong', 'you', 'cole']);
+  const [squadOpen, setSquadOpen] = useState(false);
   const [bestieModalOpen, setBestieModalOpen] = useState(false);
 
   const [showWelcome, setShowWelcome] = useState(true);
@@ -82,6 +94,7 @@ export default function App() {
 
   const [muted, setMuted] = useState(false);
   const [lovePoints, setLovePoints] = useState(0);
+  const [menuOpen, setMenuOpen] = useState(false);
   const [openTab, setOpenTab] = useState<TrayTab>('toys');
   const [accessory, setAccessory] = useState<AccessoryId>('none');
   const [filterId, setFilterId] = useState<FilterId>('natural');
@@ -102,7 +115,9 @@ export default function App() {
     prompt: SpotlightPrompt;
   } | null>(null);
   const [matchChallenge, setMatchChallenge] = useState<MatchFaceChallenge | null>(null);
-  const [doodleSource, setDoodleSource] = useState<string | null>(null);
+
+  const [doodleTarget, setDoodleTarget] = useState<{ id: string | null; src: string } | null>(null);
+  const [recentSnapForDoodle, setRecentSnapForDoodle] = useState<SavedSnap | null>(null);
 
   const [snaps, setSnaps] = useState<SavedSnap[]>(() => loadSnaps());
   const [galleryOpen, setGalleryOpen] = useState(false);
@@ -131,12 +146,10 @@ export default function App() {
     }, 950);
   }, []);
 
-  // Subscribe to PWA updates
   useEffect(() => {
     return subscribePwaUpdate(setPwaState);
   }, []);
 
-  // Import ?bestie= share link on mount
   useEffect(() => {
     const params = new URLSearchParams(window.location.search);
     const shared = params.get('bestie');
@@ -155,15 +168,66 @@ export default function App() {
     window.history.replaceState({}, '', cleanUrl);
   }, [showToast]);
 
-  // Track Portrait vs Landscape resize cleanly
+  // Track native OS Landscape resize
   useEffect(() => {
     const handleResize = () => {
-      setIsLandscape(window.innerWidth > window.innerHeight * 1.05);
+      const land = window.innerWidth > window.innerHeight * 1.05;
+      setIsLandscape(land);
+      if (land) {
+        setVirtualTilt(0);
+      }
       sceneRef.current?.resize();
     };
     window.addEventListener('resize', handleResize);
     return () => window.removeEventListener('resize', handleResize);
   }, []);
+
+  // Dual Gravity Tilt detection for Portrait-locked phones
+  useEffect(() => {
+    if (tiltMode !== 'auto') {
+      const fixed = parseInt(tiltMode, 10) as VirtualTiltDeg;
+      setVirtualTilt(isLandscape ? 0 : fixed);
+      return;
+    }
+    if (isLandscape) {
+      setVirtualTilt(0);
+      return;
+    }
+
+    let pendingTilt: VirtualTiltDeg = 0;
+    let tiltSince = 0;
+
+    const handleMotion = (e: DeviceMotionEvent) => {
+      const acc = e.accelerationIncludingGravity;
+      if (!acc || acc.x === null || acc.y === null) return;
+      const gx = acc.x;
+      const gy = acc.y;
+
+      let detected: VirtualTiltDeg | null = null;
+      if (Math.abs(gx) > 6.5 && Math.abs(gy) < 4.5) {
+        detected = gx > 0 ? 90 : -90;
+      } else if (Math.abs(gy) > 6.5 && Math.abs(gx) < 4.5) {
+        detected = 0;
+      }
+      if (detected === null) return;
+
+      const now = performance.now();
+      if (detected !== pendingTilt) {
+        pendingTilt = detected;
+        tiltSince = now;
+      } else if (now - tiltSince > 450) {
+        setVirtualTilt((prev) => (prev === detected ? prev : detected));
+      }
+    };
+
+    window.addEventListener('devicemotion', handleMotion);
+    return () => window.removeEventListener('devicemotion', handleMotion);
+  }, [tiltMode, isLandscape]);
+
+  // Sync virtualTilt to Three.js scene
+  useEffect(() => {
+    sceneRef.current?.setVirtualTilt(virtualTilt);
+  }, [virtualTilt]);
 
   // Initialize Three.js scene once
   useEffect(() => {
@@ -185,12 +249,10 @@ export default function App() {
     };
   }, [pushFx]);
 
-  // Sync active squad & besties to 3D scene
   useEffect(() => {
     sceneRef.current?.setSquad(activeSquad, besties);
   }, [activeSquad, besties]);
 
-  // Update floating comic speech bubbles periodically when active
   useEffect(() => {
     if (!bubblesTextActive) {
       setSpeechBubbles([]);
@@ -259,7 +321,23 @@ export default function App() {
 
   const handleStartLiveCamera = () => {
     setShowWelcome(false);
+    // Request iOS Safari motion permission cleanly on user gesture if available
+    const devMotion = DeviceMotionEvent as unknown as {
+      requestPermission?: () => Promise<'granted' | 'denied'>;
+    };
+    if (typeof devMotion?.requestPermission === 'function') {
+      void devMotion.requestPermission().catch(() => {});
+    }
     void startCamera(facingMode);
+  };
+
+  const handleCycleTiltMode = () => {
+    setTiltMode((prev) => {
+      if (prev === 'auto') return '90';
+      if (prev === '90') return '-90';
+      if (prev === '-90') return '0';
+      return 'auto';
+    });
   };
 
   const handleToggleCharacter = (id: CharacterId) => {
@@ -309,23 +387,34 @@ export default function App() {
         studioBackdrop,
         polaroidFrame: overridePolaroid ?? polaroidFrame,
         speechBubbles,
+        virtualTilt,
       });
     },
-    [facingMode, filterId, polaroidFrame, speechBubbles, studioBackdrop, studioMode]
+    [facingMode, filterId, polaroidFrame, speechBubbles, studioBackdrop, studioMode, virtualTilt]
   );
 
   const handleSnapPhoto = async () => {
+    setMenuOpen(false);
+    setSquadOpen(false);
     soundEngine.playShutter();
     setFlashVisible(true);
     window.setTimeout(() => setFlashVisible(false), 180);
     const dataUrl = await captureSingleFrame();
     if (dataUrl) {
-      setDoodleSource(dataUrl);
+      const updated = saveSnap(dataUrl);
+      setSnaps(updated);
+      const saved = updated[0] ?? null;
+      setRecentSnapForDoodle(saved);
+      window.setTimeout(() => {
+        setRecentSnapForDoodle((prev) => (prev?.id === saved?.id ? null : prev));
+      }, 4500);
     }
   };
 
   const handleStartFourCut = async () => {
     if (fourCutStep) return;
+    setMenuOpen(false);
+    setSquadOpen(false);
     const frames: string[] = [];
     for (let shot = 1; shot <= 4; shot++) {
       for (let count = 2; count >= 1; count--) {
@@ -344,9 +433,12 @@ export default function App() {
     }
 
     if (frames.length > 0) {
-      const strip = await composeFourCutStrip(frames, isLandscape);
+      const strip = await composeFourCutStrip(frames, isLandscape || virtualTilt !== 0);
       if (strip) {
-        setDoodleSource(strip);
+        const updated = saveSnap(strip);
+        setSnaps(updated);
+        const saved = updated[0] ?? null;
+        setRecentSnapForDoodle(saved);
       }
     }
   };
@@ -431,7 +523,6 @@ export default function App() {
         }`}
         style={{ background: studioMode || !cameraActive ? STUDIO_CSS[studioBackdrop] : '#0c0a09' }}
       >
-        {/* Background Live Camera Video */}
         <video
           ref={videoRef}
           playsInline
@@ -446,10 +537,11 @@ export default function App() {
           }}
         />
 
-        {/* Three.js Cel-Shaded Stage */}
         <div
           ref={stageRef}
           onPointerDown={(e) => {
+            if (menuOpen) setMenuOpen(false);
+            if (squadOpen) setSquadOpen(false);
             if (laserActive) {
               sceneRef.current?.moveLaserPointer(e.clientX, e.clientY);
               return;
@@ -493,9 +585,26 @@ export default function App() {
         <CameraTopBar
           activeSquad={activeSquad}
           besties={besties}
+          squadOpen={squadOpen}
+          onToggleSquadOpen={() => {
+            setSquadOpen((v) => !v);
+            setMenuOpen(false);
+          }}
           onToggleCharacter={handleToggleCharacter}
           onSelectAll={handleSelectAllCore}
-          onOpenBestieCreator={() => setBestieModalOpen(true)}
+          onOpenBestieCreator={() => {
+            setSquadOpen(false);
+            setBestieModalOpen(true);
+          }}
+          tiltMode={tiltMode}
+          virtualTilt={virtualTilt}
+          onCycleTiltMode={handleCycleTiltMode}
+          hudHidden={hudHidden}
+          onToggleHudHidden={() => {
+            setHudHidden((v) => !v);
+            setMenuOpen(false);
+            setSquadOpen(false);
+          }}
           studioMode={studioMode}
           onToggleStudio={() => {
             if (studioMode) {
@@ -527,9 +636,8 @@ export default function App() {
 
         <UpdateBanner pwaState={pwaState} />
 
-        {/* Spotlight Spin Winner Banner */}
         {spotlightResult && (
-          <div className="pointer-events-auto absolute top-24 left-1/2 -translate-x-1/2 z-30 w-[86%] max-w-xs rounded-2xl bg-amber-300 text-stone-950 border-2 border-stone-900 p-3 shadow-2xl text-center">
+          <div className="pointer-events-auto absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[86%] max-w-xs rounded-2xl bg-amber-300 text-stone-950 border-2 border-stone-900 p-3 shadow-2xl text-center">
             <p className="text-[11px] font-extrabold uppercase tracking-wider text-rose-600">
               🎡 Spotlight Pick: {spotlightResult.name}
             </p>
@@ -545,9 +653,8 @@ export default function App() {
           </div>
         )}
 
-        {/* Match-the-Face Challenge Banner */}
         {matchChallenge && (
-          <div className="pointer-events-auto absolute top-24 left-1/2 -translate-x-1/2 z-30 w-[86%] max-w-xs rounded-2xl bg-sky-100 text-stone-950 border-2 border-stone-900 p-3 shadow-2xl text-center">
+          <div className="pointer-events-auto absolute top-16 left-1/2 -translate-x-1/2 z-30 w-[86%] max-w-xs rounded-2xl bg-sky-100 text-stone-950 border-2 border-stone-900 p-3 shadow-2xl text-center">
             <p className="text-[11px] font-extrabold uppercase tracking-wider text-sky-700">
               😜 Match the Face!
             </p>
@@ -577,7 +684,6 @@ export default function App() {
           </div>
         )}
 
-        {/* 4-Cut Countdown Overlay */}
         {fourCutStep && (
           <div className="pointer-events-none absolute inset-0 z-40 flex flex-col items-center justify-center bg-stone-950/30">
             <div className="rounded-3xl bg-stone-950/80 px-6 py-4 text-center text-white border border-white/20">
@@ -587,8 +693,28 @@ export default function App() {
           </div>
         )}
 
+        {/* Instant Save Toast with Optional Doodle Button */}
+        {recentSnapForDoodle && !toastMsg && (
+          <div
+            data-testid="snap-saved-toast"
+            className="pointer-events-auto absolute top-14 left-1/2 -translate-x-1/2 z-30 flex items-center gap-2 rounded-full bg-stone-950/85 text-white px-3 py-1.5 text-xs font-bold border border-white/15 shadow-lg whitespace-nowrap"
+          >
+            <span>📸 Saved!</span>
+            <button
+              type="button"
+              onClick={() => {
+                setDoodleTarget({ id: recentSnapForDoodle.id, src: recentSnapForDoodle.dataUrl });
+                setRecentSnapForDoodle(null);
+              }}
+              className="rounded-full bg-amber-400 text-stone-950 px-2.5 py-0.5 text-[11px] font-bold hover:bg-amber-300"
+            >
+              ✏️ Doodle
+            </button>
+          </div>
+        )}
+
         {(toastMsg || cameraError) && (
-          <div className="pointer-events-none absolute top-20 left-1/2 -translate-x-1/2 z-30 rounded-full bg-stone-950/80 text-amber-200 px-3.5 py-1.5 text-xs font-bold border border-white/15 whitespace-nowrap shadow-lg">
+          <div className="pointer-events-none absolute top-14 left-1/2 -translate-x-1/2 z-30 rounded-full bg-stone-950/80 text-amber-200 px-3.5 py-1.5 text-xs font-bold border border-white/15 whitespace-nowrap shadow-lg">
             {toastMsg || cameraError}
           </div>
         )}
@@ -597,8 +723,15 @@ export default function App() {
 
         <ControlTray
           isLandscape={isLandscape}
+          virtualTilt={virtualTilt}
+          hudHidden={hudHidden}
+          menuOpen={menuOpen}
+          onToggleMenu={() => {
+            setMenuOpen((v) => !v);
+            setSquadOpen(false);
+          }}
           openTab={openTab}
-          onToggleTab={(tab) => setOpenTab((prev) => (prev === tab ? null : tab))}
+          onSelectTab={setOpenTab}
           onTossBall={() => sceneRef.current?.throwBall()}
           onTossTreat={() => sceneRef.current?.tossTreat()}
           onWhistlePose={() => {
@@ -709,17 +842,15 @@ export default function App() {
       />
 
       <DoodleEditorModal
-        imageSrc={doodleSource}
-        onCancel={() => {
-          if (doodleSource) {
-            setSnaps(saveSnap(doodleSource));
-            showToast('Saved to Snap Gallery!');
-          }
-          setDoodleSource(null);
-        }}
+        imageSrc={doodleTarget?.src ?? null}
+        onCancel={() => setDoodleTarget(null)}
         onSave={(edited) => {
-          setSnaps(saveSnap(edited));
-          setDoodleSource(null);
+          if (doodleTarget?.id) {
+            setSnaps(updateSnap(doodleTarget.id, edited));
+          } else {
+            setSnaps(saveSnap(edited));
+          }
+          setDoodleTarget(null);
           showToast('Saved doodle snap! ✏️💖');
         }}
       />
@@ -729,6 +860,10 @@ export default function App() {
           snaps={snaps}
           onClose={() => setGalleryOpen(false)}
           onDelete={(id) => setSnaps(deleteSnap(id))}
+          onDoodle={(snap) => {
+            setGalleryOpen(false);
+            setDoodleTarget({ id: snap.id, src: snap.dataUrl });
+          }}
           onDownload={(snap) => void saveOrShareDataUrl(snap.dataUrl, `coles-petpeeve-${snap.id}.png`)}
         />
       )}

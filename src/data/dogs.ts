@@ -4,6 +4,7 @@ export type CharacterId = CoreCharacterId | `bestie_${string}`;
 
 export type NailongExpression =
   | 'auto'
+  | 'normal'
   | 'bleh'
   | 'happy'
   | 'pout'

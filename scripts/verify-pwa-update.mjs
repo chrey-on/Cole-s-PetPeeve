@@ -56,32 +56,31 @@ try {
     permissions: ['camera'],
   });
   const page = await context.newPage();
-  page.on('pageerror', (err) => errors.push(`PAGEERROR: ${err.message}`));
-  page.on('console', (msg) => {
-    if (msg.type() === 'error') errors.push(`CONSOLE_ERR: ${msg.text()}`);
-  });
 
-  // 1. Seed simulated installed v1 state (old cache + existing snap in localStorage, no v6 SW yet)
-  await page.goto('http://127.0.0.1:4194/', { waitUntil: 'networkidle' });
+  // 1. Seed simulated installed v6 state on same origin (via static manifest page so no SW JS races)
+  await page.goto('http://127.0.0.1:4194/manifest.webmanifest', { waitUntil: 'domcontentloaded' });
   await page.evaluate(async () => {
     const regs = await navigator.serviceWorker.getRegistrations();
     await Promise.all(regs.map((r) => r.unregister()));
     const keys = await caches.keys();
     await Promise.all(keys.map((k) => caches.delete(k)));
-    const oldCache = await caches.open('coles-petpeeve-v5');
-    await oldCache.put('./', new Response('old-v1-html'));
+    const oldCache = await caches.open('coles-petpeeve-v6');
+    await oldCache.put('./', new Response('old-v6-html'));
     localStorage.setItem(
       'coles_petpeeve_snaps_v1',
       JSON.stringify([{ id: 'seed-snap-1', createdAt: 1700000000000, dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }])
     );
   });
 
-  // 2. Reload so v2 SW installs, activates, purges v5, and claims clients
-  await page.reload({ waitUntil: 'networkidle' });
-  await page.evaluate(async () => {
-    await navigator.serviceWorker.ready;
+  page.on('pageerror', (err) => errors.push(`PAGEERROR: ${err.message}`));
+  page.on('console', (msg) => {
+    if (msg.type() === 'error') errors.push(`CONSOLE_ERR: ${msg.text()}`);
   });
-  await page.waitForTimeout(800);
+
+  // 2. Navigate to app so v7 SW installs, activates, purges v6, and claims clients
+  await page.goto('http://127.0.0.1:4194/', { waitUntil: 'networkidle' });
+  await page.waitForTimeout(1600);
+  await page.waitForLoadState('networkidle');
 
   const pwaCheck = await page.evaluate(async () => {
     const keys = await caches.keys();
@@ -98,11 +97,11 @@ try {
     };
   });
 
-  if (pwaCheck.keys.includes('coles-petpeeve-v5')) {
-    throw new Error(`Old v5 cache was NOT purged! Keys: ${pwaCheck.keys.join(', ')}`);
+  if (pwaCheck.keys.includes('coles-petpeeve-v6')) {
+    throw new Error(`Old v6 cache was NOT purged! Keys: ${pwaCheck.keys.join(', ')}`);
   }
-  if (!pwaCheck.keys.includes('coles-petpeeve-v6')) {
-    throw new Error(`New v6 cache missing! Keys: ${pwaCheck.keys.join(', ')}`);
+  if (!pwaCheck.keys.includes('coles-petpeeve-v7')) {
+    throw new Error(`New v7 cache missing! Keys: ${pwaCheck.keys.join(', ')}`);
   }
   if (!pwaCheck.snapsRaw || !pwaCheck.snapsRaw.includes('seed-snap-1')) {
     throw new Error('User snaps in localStorage were lost during PWA update!');

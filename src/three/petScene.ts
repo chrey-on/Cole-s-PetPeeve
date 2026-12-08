@@ -31,6 +31,8 @@ import {
 import { soundEngine } from '../services/soundEngine';
 import type { AccessoryId } from './accessories';
 
+export type VirtualTiltDeg = 0 | 90 | -90;
+
 export interface ScreenFxEvent {
   type: 'particle' | 'ripple';
   x: number;
@@ -96,6 +98,8 @@ export class PetSceneManager {
   private activeSquad: CharacterId[] = ['sunny', 'nailong', 'you', 'cole'];
   private activeAccessory: AccessoryId = 'none';
   private activeNailongExpr: NailongExpression = 'auto';
+  private virtualTilt: VirtualTiltDeg = 0;
+  private isCoupleHugging = false;
 
   private activeBall: ActiveBall | null = null;
   private activeTreats: ActiveTreat[] = [];
@@ -122,7 +126,7 @@ export class PetSceneManager {
 
     const w = Math.max(1, container.clientWidth);
     const h = Math.max(1, container.clientHeight);
-    this.camera = new THREE.PerspectiveCamera(40, w / h, 0.1, 40);
+    this.camera = new THREE.PerspectiveCamera(42, w / h, 0.1, 40);
     this.updateCameraForAspect(w, h);
 
     this.renderer = new THREE.WebGLRenderer({
@@ -162,7 +166,7 @@ export class PetSceneManager {
     this.scene.add(this.worldGroup);
 
     this.floorPlane = new THREE.Mesh(
-      new THREE.PlaneGeometry(18, 18),
+      new THREE.PlaneGeometry(20, 20),
       new THREE.ShadowMaterial({ opacity: 0.28 })
     );
     this.floorPlane.rotation.x = -Math.PI / 2;
@@ -180,22 +184,103 @@ export class PetSceneManager {
 
     this.worldGroup.add(this.weatherFx.group);
 
-    this.applySquadLayout(false);
+    this.applySquadLayout(true);
     this.callbacks.onReady([...this.activeSquad]);
+    this.exposeDebugHook();
     this.animate();
   }
 
+  private exposeDebugHook(): void {
+    const win = window as unknown as {
+      __PETPEEVE_DEBUG__?: () => {
+        virtualTilt: VirtualTiltDeg;
+        characters: { id: string; x: number; z: number; ndcX: number; ndcY: number }[];
+        minPairwiseDist: number;
+      };
+    };
+    win.__PETPEEVE_DEBUG__ = () => {
+      const active = this.getActiveControllers();
+      const chars = active.map((c) => {
+        const p = this.worldGroup.localToWorld(c.root.position.clone());
+        p.y += 0.35;
+        p.project(this.camera);
+        return { id: c.id, x: c.root.position.x, z: c.root.position.z, ndcX: p.x, ndcY: p.y };
+      });
+      let minDist = Infinity;
+      for (let i = 0; i < chars.length; i++) {
+        for (let j = i + 1; j < chars.length; j++) {
+          const d = Math.hypot(chars[i].x - chars[j].x, chars[i].z - chars[j].z);
+          if (d < minDist) minDist = d;
+        }
+      }
+      return {
+        virtualTilt: this.virtualTilt,
+        characters: chars,
+        minPairwiseDist: chars.length < 2 ? 999 : minDist,
+      };
+    };
+  }
+
+  private isEffectiveLandscape(): boolean {
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    return w > h * 1.05 || this.virtualTilt !== 0;
+  }
+
   private updateCameraForAspect(w: number, h: number): void {
-    const isLandscape = w > h * 1.05;
-    this.camera.aspect = w / h;
-    this.camera.fov = isLandscape ? 38 : 44;
-    this.camera.position.set(0, isLandscape ? 1.48 : 1.72, isLandscape ? 3.8 : 4.05);
-    this.camera.lookAt(0, 0.26, -0.18);
+    const aspect = w / h;
+    const isNativeLand = w > h * 1.05;
+    this.camera.aspect = aspect;
+
+    if (this.virtualTilt !== 0) {
+      // Virtual Gravity Tilt inside a Portrait-locked viewport:
+      // Rotate camera.up so characters stand upright along the long edge of the phone.
+      const roll = (-this.virtualTilt * Math.PI) / 180;
+      this.camera.up.set(Math.sin(roll), Math.cos(roll), 0);
+      this.camera.fov = 52;
+      this.camera.position.set(0, 1.55, 3.85);
+      this.camera.lookAt(0, 0.28, -0.15);
+    } else {
+      this.camera.up.set(0, 1, 0);
+      this.camera.fov = isNativeLand ? 38 : 44;
+      this.camera.position.set(0, isNativeLand ? 1.48 : 1.78, isNativeLand ? 3.8 : 4.2);
+      this.camera.lookAt(0, 0.26, -0.15);
+    }
     this.camera.updateProjectionMatrix();
   }
 
-  private isLandscape(): boolean {
-    return this.container.clientWidth > this.container.clientHeight * 1.05;
+  /**
+   * Computes the safe horizontal half-width along the floor at depth z
+   * so characters never cross or clip past the viewport edges.
+   */
+  private getVisibleHalfWidthAtZ(z: number): number {
+    const dist = Math.max(1.5, this.camera.position.z - z);
+    const vFovRad = THREE.MathUtils.degToRad(this.camera.fov);
+    const halfVert = Math.tan(vFovRad / 2) * dist;
+    const horizAspect =
+      this.virtualTilt !== 0 ? 1 / Math.max(0.35, this.camera.aspect) : this.camera.aspect;
+    const rawHalfW = halfVert * horizAspect;
+    const worldScale = Math.max(0.5, this.worldGroup.scale.x);
+    const margin = this.virtualTilt !== 0 ? 0.62 : 0.34;
+    return Math.max(0.45, rawHalfW / worldScale - margin);
+  }
+
+  private clampFloorTarget(x: number, z: number): { x: number; z: number } {
+    const clampedZ = THREE.MathUtils.clamp(z, -2.0, 0.85);
+    const halfW = this.getVisibleHalfWidthAtZ(clampedZ);
+    return {
+      x: THREE.MathUtils.clamp(x, -halfW, halfW),
+      z: clampedZ,
+    };
+  }
+
+  public setVirtualTilt(deg: VirtualTiltDeg): void {
+    if (this.virtualTilt === deg) return;
+    this.virtualTilt = deg;
+    const w = Math.max(1, this.container.clientWidth);
+    const h = Math.max(1, this.container.clientHeight);
+    this.updateCameraForAspect(w, h);
+    this.applySquadLayout(true);
   }
 
   private getOrCreateController(id: CharacterId): DogController | null {
@@ -239,28 +324,37 @@ export class PetSceneManager {
     return ctrl;
   }
 
-  private computeFormationSlot(index: number, total: number, kind: 'puppy' | 'dragon' | 'human'): { x: number; z: number } {
+  private computeFormationSlot(
+    index: number,
+    total: number,
+    kind: 'puppy' | 'dragon' | 'human'
+  ): { x: number; z: number } {
     if (total <= 1) return { x: 0, z: 0 };
 
-    if (this.isLandscape() || total <= 3) {
-      const spread = Math.min(2.85, (total - 1) * 0.62);
+    if (this.isEffectiveLandscape() || total <= 3) {
+      const maxHalf = this.getVisibleHalfWidthAtZ(0);
+      const desiredHalf = Math.min(maxHalf, (total - 1) * 0.34);
       const t = total === 1 ? 0 : index / (total - 1) - 0.5;
-      const arcZ = Math.abs(t) * 0.25 - (kind === 'human' ? 0.14 : 0);
-      return { x: t * spread, z: arcZ };
+      const arcZ = Math.abs(t) * 0.22 - (kind === 'human' ? 0.14 : 0);
+      return this.clampFloorTarget(t * desiredHalf * 2, arcZ);
     }
 
-    // Portrait 4+ characters: 2 staggered rows (front row pets, back row humans/dragon)
+    // Portrait 4+ characters: staggered 2-row formation fitted strictly inside frustum
     const frontCount = Math.ceil(total / 2);
     if (index < frontCount) {
-      const spread = Math.min(1.22, Math.max(0.68, (frontCount - 1) * 0.52));
+      const z = 0.28;
+      const maxHalf = this.getVisibleHalfWidthAtZ(z);
+      const desiredHalf = Math.min(maxHalf, Math.max(0.32, (frontCount - 1) * 0.32));
       const t = frontCount === 1 ? 0 : index / (frontCount - 1) - 0.5;
-      return { x: t * spread, z: 0.28 };
+      return this.clampFloorTarget(t * desiredHalf * 2, z);
     }
     const backIdx = index - frontCount;
     const backTotal = total - frontCount;
-    const spread = Math.min(1.26, Math.max(0.68, (backTotal - 1) * 0.56));
+    const z = -0.44;
+    const maxHalf = this.getVisibleHalfWidthAtZ(z);
+    const desiredHalf = Math.min(maxHalf, Math.max(0.32, (backTotal - 1) * 0.34));
     const t = backTotal === 1 ? 0 : backIdx / (backTotal - 1) - 0.5;
-    return { x: t * spread, z: -0.42 };
+    return this.clampFloorTarget(t * desiredHalf * 2, z);
   }
 
   private applySquadLayout(snapImmediately = false): void {
@@ -283,7 +377,6 @@ export class PetSceneManager {
       }
     }
 
-    // Order pets first so portrait 2-row puts small pets up front
     const sorted = [...activeCtrls].sort((a, b) => {
       const rank = (c: DogController) => (c.rig.kind === 'puppy' ? 0 : c.rig.kind === 'dragon' ? 1 : 2);
       return rank(a) - rank(b);
@@ -301,19 +394,10 @@ export class PetSceneManager {
     });
   }
 
-  private clampFloorTarget(x: number, z: number): { x: number; z: number } {
-    const maxX = this.isLandscape() ? 1.85 : 1.15;
-    return {
-      x: THREE.MathUtils.clamp(x, -maxX, maxX),
-      z: THREE.MathUtils.clamp(z, -2.2, 0.9),
-    };
-  }
-
   public setSquad(ids: CharacterId[], besties: BestieConfig[] = []): void {
     this.bestieCache.clear();
     besties.forEach((b) => this.bestieCache.set(b.id, b));
 
-    // Remove deleted besties cleanly
     this.characters.forEach((ctrl, id) => {
       if (id.startsWith('bestie_') && !this.bestieCache.has(id)) {
         ctrl.root.removeFromParent();
@@ -343,12 +427,13 @@ export class PetSceneManager {
   public setWorldScale(scale: number): void {
     const clamped = THREE.MathUtils.clamp(scale, 0.55, 1.85);
     this.worldGroup.scale.setScalar(clamped);
+    this.applySquadLayout(false);
   }
 
   public whistleRecall(): void {
     soundEngine.playWhistle();
-    const active = this.getActiveControllers();
-    active.forEach((ctrl) => {
+    this.isCoupleHugging = false;
+    this.getActiveControllers().forEach((ctrl) => {
       ctrl.triggerWhistle(ctrl.homeX, ctrl.homeZ);
     });
   }
@@ -406,12 +491,13 @@ export class PetSceneManager {
     const cole = this.characters.get('cole');
     if (!you || !cole) return;
 
-    const gap = skit === 'hug' || skit === 'kiss' ? 0.24 : 0.36;
+    this.isCoupleHugging = skit === 'hug' || skit === 'kiss';
+    const gap = this.isCoupleHugging ? 0.24 : 0.36;
     you.triggerSkit(skit, -gap, 0.15);
     cole.triggerSkit(skit, gap, 0.15);
     soundEngine.playPetChime();
 
-    if (skit === 'hug' || skit === 'kiss') {
+    if (this.isCoupleHugging) {
       for (let i = 0; i < 4; i++) {
         const heart = buildHeartProjectileMesh(this.gradientMap);
         heart.position.set((Math.random() - 0.5) * 0.45, 0.55 + Math.random() * 0.25, 0.2);
@@ -435,9 +521,15 @@ export class PetSceneManager {
       disposeGroupTree(this.activePropGroup);
       this.activePropGroup = null;
     }
+    const prevProp = this.activePropId;
     this.activePropId = propId;
     soundEngine.stopDanceMusic();
     this.characters.forEach((ctrl) => ctrl.setDancing(false));
+
+    if (prevProp === 'boba' && propId !== 'boba') {
+      const nailong = this.characters.get('nailong');
+      if (nailong) nailong.setForcedExpression(this.activeNailongExpr);
+    }
 
     if (!propId) return;
 
@@ -488,7 +580,7 @@ export class PetSceneManager {
     for (let i = 0; i < 6; i++) {
       const b = buildBubbleMesh();
       b.position.set(
-        (Math.random() - 0.5) * 1.4,
+        (Math.random() - 0.5) * 1.2,
         0.35 + Math.random() * 0.4,
         -0.2 + Math.random() * 0.7
       );
@@ -559,7 +651,7 @@ export class PetSceneManager {
 
     this.activeBall = {
       mesh: ball,
-      vx: (Math.random() - 0.5) * 0.85,
+      vx: (Math.random() - 0.5) * 0.7,
       vy: 1.5,
       vz: -2.4,
       landed: false,
@@ -582,7 +674,7 @@ export class PetSceneManager {
 
     this.activeTreats.push({
       mesh: treat,
-      vx: (Math.random() - 0.5) * 0.9,
+      vx: (Math.random() - 0.5) * 0.7,
       vy: 1.3,
       vz: -2.15,
       landed: false,
@@ -595,13 +687,22 @@ export class PetSceneManager {
   public nudgeWorld(dxPx: number, dyPx: number): void {
     const w = Math.max(1, this.container.clientWidth);
     const h = Math.max(1, this.container.clientHeight);
+    let rdx = dxPx;
+    let rdy = dyPx;
+    if (this.virtualTilt === 90) {
+      rdx = dyPx;
+      rdy = -dxPx;
+    } else if (this.virtualTilt === -90) {
+      rdx = -dyPx;
+      rdy = dxPx;
+    }
     this.worldGroup.position.x = THREE.MathUtils.clamp(
-      this.worldGroup.position.x + (dxPx / w) * 2.2,
-      -1.35,
-      1.35
+      this.worldGroup.position.x + (rdx / w) * 2.0,
+      -1.15,
+      1.15
     );
     this.worldGroup.position.y = THREE.MathUtils.clamp(
-      this.worldGroup.position.y - (dyPx / h) * 1.4,
+      this.worldGroup.position.y - (rdy / h) * 1.3,
       -0.65,
       0.85
     );
@@ -621,7 +722,6 @@ export class PetSceneManager {
     );
     this.raycaster.setFromCamera(ndc, this.camera);
 
-    // 1. Tap bubble to pop
     if (this.activeBubbles.length > 0) {
       const bubbleMeshes = this.activeBubbles.map((b) => b.mesh);
       const bHits = this.raycaster.intersectObjects(bubbleMeshes, true);
@@ -641,7 +741,6 @@ export class PetSceneManager {
       }
     }
 
-    // 2. Tap character to pet / squish
     const proxies = this.getActiveControllers().map((d) => d.hitProxy);
     const hits = this.raycaster.intersectObjects(proxies, false);
     if (hits.length > 0) {
@@ -651,19 +750,22 @@ export class PetSceneManager {
         tapped.triggerPet();
         soundEngine.playPetChime();
         this.callbacks.onPet(tapped.id);
-        this.emitBurst(tapped.root.position, tapped.id === 'cole' || tapped.id === 'you' ? '💕' : '💖', '#fb7185');
+        this.emitBurst(
+          tapped.root.position,
+          tapped.id === 'cole' || tapped.id === 'you' ? '💕' : '💖',
+          '#fb7185'
+        );
         return;
       }
     }
 
-    // 3. Tap floor to walk there
     const floorHit = this.raycastFloor(clientX, clientY);
     if (floorHit) {
       const clamped = this.clampFloorTarget(floorHit.x, floorHit.z);
       this.callbacks.onFx({ type: 'ripple', x: clientX, y: clientY });
       const active = this.getActiveControllers();
       active.forEach((ctrl, idx) => {
-        const offset = active.length > 1 ? (idx - (active.length - 1) / 2) * 0.42 : 0;
+        const offset = active.length > 1 ? (idx - (active.length - 1) / 2) * 0.48 : 0;
         const goal = this.clampFloorTarget(clamped.x + offset, clamped.z);
         ctrl.targetX = goal.x;
         ctrl.targetZ = goal.z;
@@ -724,9 +826,7 @@ export class PetSceneManager {
     soundEngine.stopDanceMusic();
     this.weatherFx.clear();
 
-    if (this.activeBall) {
-      disposeGroupTree(this.activeBall.mesh);
-    }
+    if (this.activeBall) disposeGroupTree(this.activeBall.mesh);
     this.activeTreats.forEach((t) => disposeGroupTree(t.mesh));
     this.activeBubbles.forEach((b) => disposeGroupTree(b.mesh));
     this.activeProjectiles.forEach((p) => disposeGroupTree(p.mesh));
@@ -752,6 +852,54 @@ export class PetSceneManager {
     const x = rect.left + ((worldPos.x + 1) * 0.5) * rect.width;
     const y = rect.top + ((-worldPos.y + 1) * 0.5) * rect.height;
     this.callbacks.onFx({ type: 'particle', x, y, char, color });
+  }
+
+  /**
+   * Continuous pairwise XZ separation + frustum boundary clamping
+   * so characters never compact, merge, or cross the screen edge.
+   */
+  private resolveCharacterCollisions(active: DogController[]): void {
+    if (active.length < 2) {
+      active.forEach((c) => {
+        const clamped = this.clampFloorTarget(c.root.position.x, c.root.position.z);
+        c.root.position.x = clamped.x;
+        c.root.position.z = clamped.z;
+      });
+      return;
+    }
+
+    const minDist = this.isCoupleHugging ? 0.34 : 0.44;
+    for (let iter = 0; iter < 2; iter++) {
+      for (let i = 0; i < active.length; i++) {
+        for (let j = i + 1; j < active.length; j++) {
+          const a = active[i].root.position;
+          const b = active[j].root.position;
+          let dx = b.x - a.x;
+          let dz = b.z - a.z;
+          let dist = Math.hypot(dx, dz);
+          if (dist < minDist) {
+            if (dist < 0.001) {
+              dx = (i % 2 === 0 ? 1 : -1) * 0.01;
+              dz = 0.005;
+              dist = Math.hypot(dx, dz);
+            }
+            const push = (minDist - dist) * 0.5;
+            const nx = dx / dist;
+            const nz = dz / dist;
+            a.x -= nx * push;
+            a.z -= nz * push;
+            b.x += nx * push;
+            b.z += nz * push;
+          }
+        }
+      }
+    }
+
+    active.forEach((c) => {
+      const clamped = this.clampFloorTarget(c.root.position.x, c.root.position.z);
+      c.root.position.x = clamped.x;
+      c.root.position.z = clamped.z;
+    });
   }
 
   private animate = (): void => {
@@ -781,7 +929,7 @@ export class PetSceneManager {
       }
     }
 
-    const chasePos =
+    const baseChase =
       this.laserActive
         ? this.laserDot.position
         : this.activeBall && this.activeBall.landed && this.activeBall.phase === 'thrown'
@@ -791,9 +939,31 @@ export class PetSceneManager {
       this.activeTreats.length > 0 && this.activeTreats[0].landed && !this.activeTreats[0].eaterId
         ? this.activeTreats[0].mesh.position
         : null;
+    const watchPos = baseChase || treatPos;
 
     const active = this.getActiveControllers();
-    active.forEach((ctrl) => ctrl.update(dt, chasePos, treatPos));
+    const chasers = active.filter((c) => c.rig.kind !== 'human');
+
+    active.forEach((ctrl) => {
+      let spacedChase: THREE.Vector3 | null = null;
+      if (baseChase && ctrl.rig.kind !== 'human') {
+        const idx = chasers.indexOf(ctrl);
+        if (chasers.length > 1) {
+          const angle = (idx / chasers.length) * Math.PI * 2;
+          const rad = 0.34;
+          spacedChase = new THREE.Vector3(
+            baseChase.x + Math.cos(angle) * rad,
+            baseChase.y,
+            baseChase.z + Math.sin(angle) * rad
+          );
+        } else {
+          spacedChase = baseChase;
+        }
+      }
+      ctrl.update(dt, spacedChase, treatPos, watchPos);
+    });
+
+    this.resolveCharacterCollisions(active);
 
     this.renderer.render(this.scene, this.camera);
   };
@@ -818,14 +988,19 @@ export class PetSceneManager {
             ball.landed = true;
           }
         }
+        const c = this.clampFloorTarget(ball.mesh.position.x, ball.mesh.position.z);
+        ball.mesh.position.x = c.x;
+        ball.mesh.position.z = c.z;
       } else {
-        const catcher = this.getActiveControllers().find(
-          (d) =>
-            Math.hypot(
-              d.root.position.x - ball.mesh.position.x,
-              d.root.position.z - ball.mesh.position.z
-            ) < 0.38
-        );
+        const catcher = this.getActiveControllers()
+          .filter((d) => d.rig.kind !== 'human')
+          .find(
+            (d) =>
+              Math.hypot(
+                d.root.position.x - ball.mesh.position.x,
+                d.root.position.z - ball.mesh.position.z
+              ) < 0.42
+          );
         if (catcher) {
           ball.phase = 'carried';
           ball.carrierId = catcher.id;
@@ -875,14 +1050,19 @@ export class PetSceneManager {
           t.mesh.position.y = 0.06;
           t.landed = true;
         }
+        const c = this.clampFloorTarget(t.mesh.position.x, t.mesh.position.z);
+        t.mesh.position.x = c.x;
+        t.mesh.position.z = c.z;
       } else if (!t.eaterId) {
-        const eater = this.getActiveControllers().find(
-          (d) =>
-            Math.hypot(
-              d.root.position.x - t.mesh.position.x,
-              d.root.position.z - t.mesh.position.z
-            ) < 0.38
-        );
+        const eater = this.getActiveControllers()
+          .filter((d) => d.rig.kind !== 'human')
+          .find(
+            (d) =>
+              Math.hypot(
+                d.root.position.x - t.mesh.position.x,
+                d.root.position.z - t.mesh.position.z
+              ) < 0.42
+          );
         if (eater) {
           t.eaterId = eater.id;
           t.munchTimer = 0.9;

@@ -125,7 +125,7 @@ export function buildHumanCharacter(
     bodyPivot.add(pocket);
   }
 
-  // Legs + White Sneakers
+  // Legs + Sculpted Rounded Sneakers
   const legBL = new THREE.Group();
   legBL.position.set(-0.075, -0.18, 0);
   const legBR = new THREE.Group();
@@ -142,58 +142,80 @@ export function buildHumanCharacter(
     pant.position.set(0, -0.05, 0);
     legPivot.add(pant);
 
-    const shoe = createOutlinedToonMesh(
-      new THREE.BoxGeometry(0.095, 0.055, 0.145),
+    // Ankle cuff
+    const cuff = createOutlinedToonMesh(
+      new THREE.CylinderGeometry(0.042, 0.046, 0.025, 12),
       '#f8fafc',
+      gradientMap,
+      1.06,
+      false
+    );
+    cuff.position.set(0, -0.115, 0.006);
+    legPivot.add(cuff);
+
+    // Rounded sneaker upper
+    const shoeUpper = createOutlinedToonMesh(
+      new THREE.SphereGeometry(0.054, 16, 12),
+      '#ffffff',
       gradientMap,
       1.07
     );
-    shoe.position.set(0, -0.135, 0.022);
-    legPivot.add(shoe);
+    shoeUpper.scale.set(0.95, 0.62, 1.32);
+    shoeUpper.position.set(0, -0.14, 0.022);
+    legPivot.add(shoeUpper);
+
+    // Subtle rubber sole trim
+    const sole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.048, 0.05, 0.016, 14),
+      new THREE.MeshBasicMaterial({ color: '#334155' })
+    );
+    sole.scale.set(0.96, 1.0, 1.34);
+    sole.position.set(0, -0.165, 0.022);
+    legPivot.add(sole);
   });
   bodyPivot.add(legBL, legBR);
 
   const legFL = new THREE.Group();
   const legFR = new THREE.Group();
 
-  // Arms (with 3-stripe white details for track jacket)
+  // Relaxed arms connected smoothly at shoulders & cuffs
   const armL = new THREE.Group();
-  armL.position.set(-0.175, 0.11, 0);
+  armL.position.set(-0.155, 0.1, 0.01);
   const armR = new THREE.Group();
-  armR.position.set(0.175, 0.11, 0);
+  armR.position.set(0.155, 0.1, 0.01);
 
   [
     { pivot: armL, side: -1 },
     { pivot: armR, side: 1 },
   ].forEach(({ pivot, side }) => {
     const sleeve = createOutlinedToonMesh(
-      new THREE.CapsuleGeometry(0.044, 0.14, 8, 12),
+      new THREE.CapsuleGeometry(0.042, 0.125, 8, 12),
       cfg.outfitStyle === 'tee' ? cfg.skinTone : cfg.outfitColor,
       gradientMap,
       1.07
     );
-    sleeve.position.set(side * 0.015, -0.075, 0);
-    sleeve.rotation.z = side * -0.18;
+    sleeve.position.set(side * 0.012, -0.072, 0);
+    sleeve.rotation.z = side * 0.16;
     pivot.add(sleeve);
 
     if (cfg.outfitStyle === 'track') {
       const strip = new THREE.Mesh(
-        new THREE.BoxGeometry(0.014, 0.14, 0.095),
+        new THREE.CapsuleGeometry(0.008, 0.105, 4, 8),
         new THREE.MeshBasicMaterial({ color: '#ffffff' })
       );
-      strip.position.set(side * 0.042, -0.075, 0);
-      strip.rotation.z = side * -0.18;
+      strip.position.set(side * 0.051, -0.072, 0.01);
+      strip.rotation.z = side * 0.16;
       pivot.add(strip);
     }
 
     const hand = createOutlinedToonMesh(
-      new THREE.SphereGeometry(0.042, 12, 10),
+      new THREE.SphereGeometry(0.038, 12, 10),
       cfg.skinTone,
       gradientMap,
       1.07,
       false
     );
-    hand.position.set(side * 0.032, -0.175, 0);
+    hand.position.set(side * 0.026, -0.158, 0.01);
     pivot.add(hand);
   });
   bodyPivot.add(armL, armR);
@@ -403,7 +425,7 @@ export function buildHumanCharacter(
       eyeL.visible = false;
       eyeR.visible = false;
       happyEyesGroup.visible = true;
-    } else if (expr === 'smug' || isCole) {
+    } else if (expr === 'smug') {
       eyeL.visible = false;
       winkArc.visible = true;
     } else if (expr === 'bleh') {
@@ -414,9 +436,7 @@ export function buildHumanCharacter(
     }
   };
 
-  if (isCole) {
-    setExpression('smug');
-  }
+  setExpression('normal');
 
   const headAttach = new THREE.Group();
   headAttach.position.set(0, 0.21, 0);

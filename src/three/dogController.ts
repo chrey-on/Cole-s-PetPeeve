@@ -91,10 +91,8 @@ export class DogController {
 
   public setForcedExpression(expr: NailongExpression): void {
     this.forcedExpression = expr;
-    if (this.rig.setExpression && expr !== 'auto') {
-      this.rig.setExpression(expr);
-    } else if (this.rig.setExpression && expr === 'auto') {
-      this.rig.setExpression(this.id === 'cole' ? 'smug' : 'bleh');
+    if (this.rig.setExpression) {
+      this.rig.setExpression(expr === 'auto' ? 'normal' : expr);
     }
   }
 
@@ -169,8 +167,9 @@ export class DogController {
 
   public triggerSkit(skit: CoupleSkitId, targetX: number, targetZ: number): void {
     this.activeSkit = skit;
-    this.targetX = targetX;
-    this.targetZ = targetZ;
+    const clamped = this.clampTarget(targetX, targetZ);
+    this.targetX = clamped.x;
+    this.targetZ = clamped.z;
     this.state = 'skit';
     this.stateTimer = 4.2;
     if (skit === 'jump_wave') {
@@ -179,10 +178,11 @@ export class DogController {
   }
 
   public triggerWhistle(homeX: number, homeZ: number): void {
-    this.homeX = homeX;
-    this.homeZ = homeZ;
-    this.targetX = homeX;
-    this.targetZ = homeZ;
+    const clamped = this.clampTarget(homeX, homeZ);
+    this.homeX = clamped.x;
+    this.homeZ = clamped.z;
+    this.targetX = clamped.x;
+    this.targetZ = clamped.z;
     this.state = 'walk';
     this.stateTimer = 2.2;
     this.hopVy = 2.1;
@@ -197,18 +197,19 @@ export class DogController {
   }
 
   public setHomeOffset(x: number, z: number): void {
-    this.homeX = x;
-    this.homeZ = z;
-    this.targetX = x;
-    this.targetZ = z;
+    const clamped = this.clampTarget(x, z);
+    this.homeX = clamped.x;
+    this.homeZ = clamped.z;
+    this.targetX = clamped.x;
+    this.targetZ = clamped.z;
   }
 
   private pickNextRoamGoal(): void {
     const roll = Math.random();
     if (roll < 0.42) {
       const clamped = this.clampTarget(
-        this.homeX + (Math.random() - 0.5) * 0.9,
-        this.homeZ + (Math.random() - 0.5) * 0.7
+        this.homeX + (Math.random() - 0.5) * 0.65,
+        this.homeZ + (Math.random() - 0.5) * 0.5
       );
       this.targetX = clamped.x;
       this.targetZ = clamped.z;
@@ -223,25 +224,38 @@ export class DogController {
     }
   }
 
-  public update(dt: number, chaseTarget: THREE.Vector3 | null, treatPos: THREE.Vector3 | null): void {
+  public update(
+    dt: number,
+    chaseTarget: THREE.Vector3 | null,
+    treatPos: THREE.Vector3 | null,
+    watchPos: THREE.Vector3 | null = null
+  ): void {
     this.elapsed += dt;
     this.stateTimer = Math.max(0, this.stateTimer - dt);
     this.petTimer = Math.max(0, this.petTimer - dt);
 
-    if (chaseTarget && this.state !== 'retrieve' && this.state !== 'munch' && this.state !== 'skit') {
+    const isHuman = this.rig.kind === 'human';
+    let watching = false;
+
+    if (!isHuman && chaseTarget && this.state !== 'retrieve' && this.state !== 'munch' && this.state !== 'skit') {
+      const clamped = this.clampTarget(chaseTarget.x, chaseTarget.z);
       this.state = 'chase';
-      this.targetX = chaseTarget.x;
-      this.targetZ = chaseTarget.z;
+      this.targetX = clamped.x;
+      this.targetZ = clamped.z;
     } else if (
+      !isHuman &&
       treatPos &&
       this.state !== 'chase' &&
       this.state !== 'retrieve' &&
       this.state !== 'munch' &&
       this.state !== 'skit'
     ) {
+      const clamped = this.clampTarget(treatPos.x, treatPos.z);
       this.state = 'chase';
-      this.targetX = treatPos.x;
-      this.targetZ = treatPos.z;
+      this.targetX = clamped.x;
+      this.targetZ = clamped.z;
+    } else if (isHuman && watchPos && this.state !== 'skit' && this.state !== 'dance') {
+      watching = true;
     } else if (this.stateTimer <= 0 && this.state !== 'retrieve') {
       this.activeSkit = null;
       if (this.isDancing) {
@@ -257,10 +271,10 @@ export class DogController {
     const dist = Math.hypot(dx, dz);
 
     let speed = 0;
-    if (this.state === 'chase') speed = 1.95;
+    if (this.state === 'chase') speed = 1.85;
     else if (this.state === 'retrieve') speed = 1.45;
     else if (this.state === 'walk') speed = 1.15;
-    else if (this.state === 'roam') speed = 0.72;
+    else if (this.state === 'roam') speed = 0.65;
     else if (this.state === 'skit') speed = 1.55;
 
     const moving = speed > 0 && dist > 0.06;
@@ -271,6 +285,11 @@ export class DogController {
       const desiredYaw = Math.atan2(dx, dz);
       this.root.rotation.y = lerpAngle(this.root.rotation.y, desiredYaw, dt * 8.5);
       this.walkCycle += dt * (this.state === 'chase' ? 14 : 9.5);
+    } else if (watching && watchPos) {
+      const wx = watchPos.x - this.root.position.x;
+      const wz = watchPos.z - this.root.position.z;
+      const watchYaw = Math.atan2(wx, wz) * 0.65;
+      this.root.rotation.y = lerpAngle(this.root.rotation.y, watchYaw, dt * 6);
     } else {
       const faceYaw =
         this.state === 'skit' && this.activeSkit === 'hug'
@@ -290,19 +309,17 @@ export class DogController {
       }
     }
 
-    // Spring ears
     const earForce = -this.earSpring * 95 - this.earVel * 11;
     this.earVel += earForce * dt;
     this.earSpring += this.earVel * dt;
 
-    // Blink
     this.blinkTimer -= dt;
     if (this.blinkTimer <= 0) {
       this.isBlinking = !this.isBlinking;
       this.blinkTimer = this.isBlinking ? 0.11 : 2.3 + Math.random() * 2.5;
     }
 
-    // Expressions
+    // Expressions: 'auto' always defaults to 'normal' (open eyes + gentle smile)
     const isHappyExpr =
       this.petTimer > 0 ||
       this.state === 'happy' ||
@@ -315,12 +332,14 @@ export class DogController {
         this.rig.setExpression(this.forcedExpression);
       } else if (this.state === 'sneeze') {
         this.rig.setExpression('pout');
-      } else if (this.state === 'wiggle' || isHappyExpr) {
-        this.rig.setExpression(this.rig.kind === 'dragon' && this.state === 'wiggle' ? 'happy' : this.id === 'cole' ? 'smug' : 'happy');
       } else if (this.state === 'skit' && (this.activeSkit === 'hug' || this.activeSkit === 'kiss')) {
         this.rig.setExpression('hearts');
+      } else if (this.state === 'skit' && this.activeSkit === 'tease' && this.id === 'cole') {
+        this.rig.setExpression('smug');
+      } else if (this.state === 'wiggle' || isHappyExpr) {
+        this.rig.setExpression('happy');
       } else {
-        this.rig.setExpression(this.id === 'cole' ? 'smug' : 'bleh');
+        this.rig.setExpression('normal');
       }
     } else {
       const blinkScale = this.isBlinking ? 0.12 : 1;
@@ -333,7 +352,6 @@ export class DogController {
         this.state === 'happy' || this.state === 'chase' || this.state === 'pose' || this.petTimer > 0;
     }
 
-    // Base body transform
     const baseBodyY = this.rig.kind === 'human' ? 0.34 : this.rig.kind === 'dragon' ? 0.28 : 0.25;
     let bodyY = baseBodyY + this.hopY;
     let bodyPitch = 0;
@@ -356,11 +374,7 @@ export class DogController {
       bodyRoll = Math.sin(this.elapsed * 9) * 0.12;
       bodyY += Math.abs(Math.sin(this.elapsed * 9)) * 0.055;
     } else if (this.state === 'sneeze') {
-      if (this.stateTimer > 0.75) {
-        bodyPitch = -0.22; // inhale back
-      } else {
-        bodyPitch = 0.26; // achoo forward!
-      }
+      bodyPitch = this.stateTimer > 0.75 ? -0.22 : 0.26;
     } else if (this.state === 'sit' && this.rig.kind === 'puppy') {
       bodyY -= 0.045;
       bodyPitch = -0.18;
@@ -381,7 +395,6 @@ export class DogController {
       THREE.MathUtils.lerp(this.rig.bodyPivot.scale.z, scaleZ, dt * 14)
     );
 
-    // Legs & Arms animation
     const swing = moving ? Math.sin(this.walkCycle) * 0.55 : 0;
     this.rig.legFL.rotation.x = swing;
     this.rig.legBR.rotation.x = swing;
@@ -389,27 +402,37 @@ export class DogController {
     this.rig.legBL.rotation.x = -swing;
 
     if (this.rig.armL && this.rig.armR) {
-      if (this.state === 'dance' || this.state === 'wiggle' || (this.state === 'skit' && this.activeSkit === 'jump_wave')) {
-        this.rig.armL.rotation.z = -0.65 + Math.sin(this.elapsed * 11) * 0.35;
-        this.rig.armR.rotation.z = 0.65 - Math.sin(this.elapsed * 11) * 0.35;
+      const isDragon = this.rig.kind === 'dragon';
+      if (
+        this.state === 'dance' ||
+        this.state === 'wiggle' ||
+        (this.state === 'skit' && this.activeSkit === 'jump_wave') ||
+        (isDragon && (this.state === 'happy' || this.state === 'squish'))
+      ) {
+        const base = isDragon ? 0.55 : 0.7;
+        const amp = isDragon ? 0.25 : 0.35;
+        this.rig.armL.rotation.z = -base + Math.sin(this.elapsed * 11) * amp;
+        this.rig.armR.rotation.z = base - Math.sin(this.elapsed * 11) * amp;
       } else if (this.state === 'skit' && (this.activeSkit === 'hug' || this.activeSkit === 'hold_hands')) {
-        this.rig.armL.rotation.z = this.id === 'you' ? 0.1 : -0.7;
-        this.rig.armR.rotation.z = this.id === 'you' ? 0.7 : -0.1;
+        this.rig.armL.rotation.z = this.id === 'you' ? 0.08 : -0.55;
+        this.rig.armR.rotation.z = this.id === 'you' ? 0.55 : -0.08;
+      } else if (watching) {
+        this.rig.armL.rotation.z = THREE.MathUtils.lerp(this.rig.armL.rotation.z, -0.25, dt * 8);
+        this.rig.armR.rotation.z = THREE.MathUtils.lerp(this.rig.armR.rotation.z, 0.25 + Math.sin(this.elapsed * 7) * 0.14, dt * 8);
       } else {
         this.rig.armL.rotation.z = THREE.MathUtils.lerp(this.rig.armL.rotation.z, 0, dt * 8);
         this.rig.armR.rotation.z = THREE.MathUtils.lerp(this.rig.armR.rotation.z, 0, dt * 8);
-        this.rig.armL.rotation.x = -swing * 0.7;
-        this.rig.armR.rotation.x = swing * 0.7;
+        this.rig.armL.rotation.x = -swing * 0.6;
+        this.rig.armR.rotation.x = swing * 0.6;
       }
     }
 
-    // Head tilt & wag
     const headRoll =
       this.state === 'pose'
         ? 0.24 * this.poseTiltDir
         : this.state === 'skit' && this.activeSkit === 'tease'
           ? Math.sin(this.elapsed * 8) * 0.18
-          : Math.sin(this.elapsed * 2.1) * 0.05;
+          : Math.sin(this.elapsed * 2.1) * 0.04;
     this.rig.headPivot.rotation.z = THREE.MathUtils.lerp(this.rig.headPivot.rotation.z, headRoll, dt * 8);
     this.rig.headPivot.rotation.x = THREE.MathUtils.lerp(
       this.rig.headPivot.rotation.x,

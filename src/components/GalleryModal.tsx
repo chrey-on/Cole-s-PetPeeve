@@ -1,5 +1,5 @@
 import React from 'react';
-import { X, Download, Trash2 } from 'lucide-react';
+import { X, Download, Trash2, Pencil } from 'lucide-react';
 import type { SavedSnap } from '../services/galleryStore';
 
 interface GalleryModalProps {
@@ -7,13 +7,15 @@ interface GalleryModalProps {
   onClose: () => void;
   onDownload: (snap: SavedSnap) => void;
   onDelete: (id: string) => void;
+  onDoodle?: (snap: SavedSnap) => void;
 }
 
 export const GalleryModal: React.FC<GalleryModalProps> = ({
   snaps,
   onClose,
   onDownload,
-  onDelete
+  onDelete,
+  onDoodle,
 }) => {
   return (
     <div className="fixed inset-0 z-40 bg-stone-950/80 backdrop-blur-md flex items-center justify-center p-3">
@@ -35,7 +37,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         <div className="flex-1 overflow-y-auto p-3">
           {snaps.length === 0 ? (
             <p className="text-center text-xs text-stone-400 py-10">
-              No snaps yet. Tap the shutter button to capture Sunny, Mochi, or Bruno in your camera!
+              No snaps yet. Tap the shutter button to capture Sunny, Mochi, Bruno, Nailong, You &amp; Cole!
             </p>
           ) : (
             <div className="grid grid-cols-2 gap-2.5">
@@ -50,6 +52,16 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
                     className="w-full h-36 object-cover"
                   />
                   <div className="absolute bottom-1.5 right-1.5 flex items-center gap-1">
+                    {onDoodle && (
+                      <button
+                        type="button"
+                        onClick={() => onDoodle(snap)}
+                        aria-label="Doodle Snap"
+                        className="rounded-full bg-stone-950/75 p-1.5 text-amber-300 hover:bg-amber-400 hover:text-stone-950 cursor-pointer"
+                      >
+                        <Pencil className="w-3.5 h-3.5" />
+                      </button>
+                    )}
                     <button
                       type="button"
                       onClick={() => onDownload(snap)}

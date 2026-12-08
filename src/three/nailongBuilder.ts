@@ -15,7 +15,13 @@ function createHeartMesh(color: string, gradientMap: THREE.DataTexture, size = 0
   shape.moveTo(0, -size * 0.65);
   shape.bezierCurveTo(size * 0.9, -size * 0.1, size * 0.9, size * 0.75, 0, size * 0.35);
   shape.bezierCurveTo(-size * 0.9, size * 0.75, -size * 0.9, -size * 0.1, 0, -size * 0.65);
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: size * 0.28, bevelEnabled: true, bevelThickness: size * 0.08, bevelSize: size * 0.06, bevelSegments: 2 });
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: size * 0.28,
+    bevelEnabled: true,
+    bevelThickness: size * 0.08,
+    bevelSize: size * 0.06,
+    bevelSegments: 2,
+  });
   geo.center();
   return createOutlinedToonMesh(geo, color, gradientMap, 1.08, false);
 }
@@ -32,7 +38,13 @@ function createStarMesh(color: string, gradientMap: THREE.DataTexture, outer = 0
     else shape.lineTo(x, y);
   }
   shape.closePath();
-  const geo = new THREE.ExtrudeGeometry(shape, { depth: 0.012, bevelEnabled: true, bevelThickness: 0.004, bevelSize: 0.003, bevelSegments: 1 });
+  const geo = new THREE.ExtrudeGeometry(shape, {
+    depth: 0.012,
+    bevelEnabled: true,
+    bevelThickness: 0.004,
+    bevelSize: 0.003,
+    bevelSegments: 1,
+  });
   geo.center();
   return createOutlinedToonMesh(geo, color, gradientMap, 1.07, false);
 }
@@ -95,16 +107,16 @@ export function buildNailong(gradientMap: THREE.DataTexture): ToonCharacterRig {
     gradientMap,
     1.07
   );
-  torso.scale.set(1.06, 1.12, 0.98);
+  torso.scale.set(1.04, 1.1, 0.96);
   bodyPivot.add(torso);
 
-  // Cream belly patch (blended snugly)
+  // Cream belly patch
   const belly = new THREE.Mesh(
-    new THREE.SphereGeometry(0.195, 20, 16),
+    new THREE.SphereGeometry(0.192, 20, 16),
     new THREE.MeshToonMaterial({ color: DRAGON_CREAM, gradientMap })
   );
   belly.scale.set(0.88, 0.95, 0.56);
-  belly.position.set(0, -0.02, 0.148);
+  belly.position.set(0, -0.02, 0.145);
   bodyPivot.add(belly);
 
   // Tail
@@ -122,7 +134,6 @@ export function buildNailong(gradientMap: THREE.DataTexture): ToonCharacterRig {
   tailBody.position.set(0, 0.03, -0.14);
   tailPivot.add(tailBody);
 
-  // Orange tail ridge spikes
   for (let i = 0; i < 3; i++) {
     const spike = createOutlinedToonMesh(
       new THREE.ConeGeometry(0.032 - i * 0.005, 0.075, 10),
@@ -136,41 +147,52 @@ export function buildNailong(gradientMap: THREE.DataTexture): ToonCharacterRig {
     tailPivot.add(spike);
   }
 
-  // Stubby legs
-  const legGeo = new THREE.CapsuleGeometry(0.072, 0.08, 8, 12);
+  // Stubby legs + soft rounded feet
+  const legGeo = new THREE.CapsuleGeometry(0.068, 0.075, 8, 12);
+  const footGeo = new THREE.SphereGeometry(0.068, 14, 10);
+
   const legBL = new THREE.Group();
-  legBL.position.set(-0.125, -0.18, 0.02);
+  legBL.position.set(-0.12, -0.17, 0.02);
   legBL.add(createOutlinedToonMesh(legGeo, DRAGON_YELLOW, gradientMap, 1.07));
+  const footL = createOutlinedToonMesh(footGeo, DRAGON_YELLOW, gradientMap, 1.07);
+  footL.scale.set(1.0, 0.72, 1.25);
+  footL.position.set(0, -0.065, 0.025);
+  legBL.add(footL);
   bodyPivot.add(legBL);
 
   const legBR = new THREE.Group();
-  legBR.position.set(0.125, -0.18, 0.02);
+  legBR.position.set(0.12, -0.17, 0.02);
   legBR.add(createOutlinedToonMesh(legGeo, DRAGON_YELLOW, gradientMap, 1.07));
+  const footR = createOutlinedToonMesh(footGeo, DRAGON_YELLOW, gradientMap, 1.07);
+  footR.scale.set(1.0, 0.72, 1.25);
+  footR.position.set(0, -0.065, 0.025);
+  legBR.add(footR);
   bodyPivot.add(legBR);
 
-  // Dummy front legs (Nailong is bipedal, arms move separately)
   const legFL = new THREE.Group();
   const legFR = new THREE.Group();
 
-  // Stubby arms
-  const armGeo = new THREE.CapsuleGeometry(0.048, 0.11, 8, 10);
+  // Relaxed rounded dino arms hanging naturally at sides of belly
+  const armGeo = new THREE.CapsuleGeometry(0.048, 0.095, 8, 12);
   const armL = new THREE.Group();
-  armL.position.set(-0.22, 0.08, 0.04);
+  armL.position.set(-0.21, 0.04, 0.05);
   const armLMesh = createOutlinedToonMesh(armGeo, DRAGON_YELLOW, gradientMap, 1.07);
-  armLMesh.position.set(-0.02, -0.05, 0);
-  armLMesh.rotation.z = 0.45;
+  armLMesh.position.set(-0.01, -0.055, 0.01);
+  armLMesh.rotation.z = -0.32;
+  armLMesh.rotation.x = -0.2;
   armL.add(armLMesh);
   bodyPivot.add(armL);
 
   const armR = new THREE.Group();
-  armR.position.set(0.22, 0.08, 0.04);
+  armR.position.set(0.21, 0.04, 0.05);
   const armRMesh = createOutlinedToonMesh(armGeo, DRAGON_YELLOW, gradientMap, 1.07);
-  armRMesh.position.set(0.02, -0.05, 0);
-  armRMesh.rotation.z = -0.45;
+  armRMesh.position.set(0.01, -0.055, 0.01);
+  armRMesh.rotation.z = 0.32;
+  armRMesh.rotation.x = -0.2;
   armR.add(armRMesh);
   bodyPivot.add(armR);
 
-  // Head pivot
+  // Head pivot (smooth egg-head silhouette without swallowing mouth meshes)
   const headPivot = new THREE.Group();
   headPivot.position.set(0, 0.25, 0.02);
   bodyPivot.add(headPivot);
@@ -181,43 +203,10 @@ export function buildNailong(gradientMap: THREE.DataTexture): ToonCharacterRig {
     gradientMap,
     1.07
   );
-  head.scale.set(1.06, 0.96, 1.0);
+  head.scale.set(1.02, 1.0, 0.96);
   headPivot.add(head);
 
-  // Chubby lower snout / cheeks
-  const snout = createOutlinedToonMesh(
-    new THREE.SphereGeometry(0.16, 20, 14),
-    DRAGON_YELLOW,
-    gradientMap,
-    1.06,
-    false
-  );
-  snout.scale.set(1.18, 0.72, 0.85);
-  snout.position.set(0, -0.065, 0.11);
-  headPivot.add(snout);
-
-  // Cute round cheek blush
-  const blushMat = new THREE.MeshBasicMaterial({ color: TONGUE_PINK });
-  const blushL = new THREE.Mesh(new THREE.CircleGeometry(0.036, 16), blushMat);
-  blushL.position.set(-0.145, -0.035, 0.195);
-  blushL.rotation.y = -0.35;
-  headPivot.add(blushL);
-
-  const blushR = new THREE.Mesh(new THREE.CircleGeometry(0.036, 16), blushMat);
-  blushR.position.set(0.145, -0.035, 0.195);
-  blushR.rotation.y = 0.35;
-  headPivot.add(blushR);
-
-  // Nostrils
-  const nostrilMat = new THREE.MeshBasicMaterial({ color: INK_COLOR });
-  const nosL = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 8), nostrilMat);
-  nosL.position.set(-0.025, -0.012, 0.242);
-  headPivot.add(nosL);
-  const nosR = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 8), nostrilMat);
-  nosR.position.set(0.025, -0.012, 0.242);
-  headPivot.add(nosR);
-
-  // Smooth round egg-head silhouette (no top horns) + empty ear pivots for rig contract
+  // Empty ear pivots for rig contract
   const earL = new THREE.Group();
   const earR = new THREE.Group();
   headPivot.add(earL, earR);
@@ -236,11 +225,32 @@ export function buildNailong(gradientMap: THREE.DataTexture): ToonCharacterRig {
     headPivot.add(hSpike);
   }
 
-  // ---- EYES (Flattened sclera so green iris & pupil always render in front!) ----
+  // Cheek blush
+  const blushMat = new THREE.MeshBasicMaterial({ color: TONGUE_PINK });
+  const blushL = new THREE.Mesh(new THREE.CircleGeometry(0.034, 16), blushMat);
+  blushL.position.set(-0.135, -0.032, 0.195);
+  blushL.rotation.y = -0.35;
+  headPivot.add(blushL);
+
+  const blushR = new THREE.Mesh(new THREE.CircleGeometry(0.034, 16), blushMat);
+  blushR.position.set(0.135, -0.032, 0.195);
+  blushR.rotation.y = 0.35;
+  headPivot.add(blushR);
+
+  // Nostrils cleanly in front of head (frontmost z ≈ 0.221)
+  const nostrilMat = new THREE.MeshBasicMaterial({ color: INK_COLOR });
+  const nosL = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 8), nostrilMat);
+  nosL.position.set(-0.024, -0.012, 0.225);
+  headPivot.add(nosL);
+  const nosR = new THREE.Mesh(new THREE.SphereGeometry(0.011, 8, 8), nostrilMat);
+  nosR.position.set(0.024, -0.012, 0.225);
+  headPivot.add(nosR);
+
+  // ---- EYES (Flattened sclera so green iris & pupil render in front) ----
   const buildEye = (side: -1 | 1): THREE.Group => {
     const eyeGroup = new THREE.Group();
     eyeGroup.position.set(side * 0.088, 0.048, 0.205);
-    eyeGroup.rotation.y = side * 0.22;
+    eyeGroup.rotation.y = side * 0.2;
 
     const sclera = new THREE.Mesh(
       new THREE.SphereGeometry(0.048, 16, 14),
@@ -277,7 +287,7 @@ export function buildNailong(gradientMap: THREE.DataTexture): ToonCharacterRig {
   const eyeR = buildEye(1);
   headPivot.add(eyeL, eyeR);
 
-  // ---- EXPRESSION OVERLAY GROUPS ----
+  // ---- EXPRESSION OVERLAYS ----
   const happyEyesGroup = new THREE.Group();
   happyEyesGroup.visible = false;
   [-1, 1].forEach((side) => {
@@ -286,7 +296,7 @@ export function buildNailong(gradientMap: THREE.DataTexture): ToonCharacterRig {
       new THREE.MeshBasicMaterial({ color: INK_COLOR })
     );
     arc.position.set(side * 0.088, 0.045, 0.218);
-    arc.rotation.y = side * 0.22;
+    arc.rotation.y = side * 0.2;
     happyEyesGroup.add(arc);
   });
   headPivot.add(happyEyesGroup);
@@ -296,7 +306,7 @@ export function buildNailong(gradientMap: THREE.DataTexture): ToonCharacterRig {
   [-1, 1].forEach((side) => {
     const h = createHeartMesh('#f43f5e', gradientMap, 0.044);
     h.position.set(side * 0.09, 0.05, 0.22);
-    h.rotation.y = side * 0.22;
+    h.rotation.y = side * 0.2;
     heartEyesGroup.add(h);
   });
   headPivot.add(heartEyesGroup);
@@ -306,7 +316,7 @@ export function buildNailong(gradientMap: THREE.DataTexture): ToonCharacterRig {
   [-1, 1].forEach((side) => {
     const s = createStarMesh('#fde047', gradientMap, 0.048);
     s.position.set(side * 0.09, 0.05, 0.22);
-    s.rotation.y = side * 0.22;
+    s.rotation.y = side * 0.2;
     starryEyesGroup.add(s);
   });
   headPivot.add(starryEyesGroup);
@@ -319,7 +329,7 @@ export function buildNailong(gradientMap: THREE.DataTexture): ToonCharacterRig {
       new THREE.MeshBasicMaterial({ color: INK_COLOR })
     );
     bar.rotation.z = Math.PI / 2;
-    bar.rotation.y = side * 0.22;
+    bar.rotation.y = side * 0.2;
     bar.position.set(side * 0.088, 0.045, 0.218);
     sleepyEyesGroup.add(bar);
   });
@@ -337,55 +347,64 @@ export function buildNailong(gradientMap: THREE.DataTexture): ToonCharacterRig {
   });
   headPivot.add(cryGroup);
 
+  // Horizontal eyebrows rotated Math.PI / 2 first!
   const browGroup = new THREE.Group();
   browGroup.visible = false;
   const browL = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.007, 0.042, 4, 8),
+    new THREE.CapsuleGeometry(0.0075, 0.044, 4, 8),
     new THREE.MeshBasicMaterial({ color: INK_COLOR })
   );
-  browL.position.set(-0.088, 0.098, 0.212);
-  browL.rotation.z = -0.35;
+  browL.position.set(-0.088, 0.095, 0.224);
+  browL.rotation.z = Math.PI / 2 - 0.32;
   const browR = new THREE.Mesh(
-    new THREE.CapsuleGeometry(0.007, 0.042, 4, 8),
+    new THREE.CapsuleGeometry(0.0075, 0.044, 4, 8),
     new THREE.MeshBasicMaterial({ color: INK_COLOR })
   );
-  browR.position.set(0.088, 0.098, 0.212);
-  browR.rotation.z = 0.35;
+  browR.position.set(0.088, 0.095, 0.224);
+  browR.rotation.z = Math.PI / 2 + 0.32;
   browGroup.add(browL, browR);
   headPivot.add(browGroup);
 
-  // Open mouth cavity + Sculpted Tongue
-  const tongueGroup = new THREE.Group();
-  const mouthCavity = new THREE.Mesh(
-    new THREE.SphereGeometry(0.088, 14, 12),
-    new THREE.MeshBasicMaterial({ color: '#2a120a' })
-  );
-  mouthCavity.position.set(0, -0.055, 0.18);
-  mouthCavity.scale.set(1.16, 0.78, 0.5);
-  tongueGroup.add(mouthCavity);
-
-  const droopingTongue = createDroopingTongue(gradientMap);
-  droopingTongue.position.set(0, -0.084, 0.228);
-  droopingTongue.rotation.x = -0.52;
-  tongueGroup.add(droopingTongue);
-  headPivot.add(tongueGroup);
-
+  // ---- MOUTHS (All seated clearly in front of head at z = 0.228+) ----
   const smileMouth = new THREE.Mesh(
-    new THREE.TorusGeometry(0.036, 0.007, 8, 14, Math.PI),
+    new THREE.TorusGeometry(0.038, 0.0075, 8, 16, Math.PI),
     new THREE.MeshBasicMaterial({ color: INK_COLOR })
   );
   smileMouth.rotation.z = Math.PI;
-  smileMouth.position.set(0, -0.068, 0.228);
-  smileMouth.visible = false;
+  smileMouth.position.set(0, -0.062, 0.228);
   headPivot.add(smileMouth);
 
   const poutMouth = new THREE.Mesh(
-    new THREE.TorusGeometry(0.025, 0.007, 8, 12, Math.PI),
+    new THREE.TorusGeometry(0.026, 0.0075, 8, 14, Math.PI),
     new THREE.MeshBasicMaterial({ color: INK_COLOR })
   );
-  poutMouth.position.set(0, -0.086, 0.228);
+  poutMouth.position.set(0, -0.078, 0.228);
   poutMouth.visible = false;
   headPivot.add(poutMouth);
+
+  const sleepyMouth = new THREE.Mesh(
+    new THREE.TorusGeometry(0.016, 0.006, 8, 14),
+    new THREE.MeshBasicMaterial({ color: INK_COLOR })
+  );
+  sleepyMouth.position.set(0, -0.072, 0.228);
+  sleepyMouth.visible = false;
+  headPivot.add(sleepyMouth);
+
+  const tongueGroup = new THREE.Group();
+  tongueGroup.visible = false;
+  const mouthCavity = new THREE.Mesh(
+    new THREE.SphereGeometry(0.075, 14, 12),
+    new THREE.MeshBasicMaterial({ color: '#2a120a' })
+  );
+  mouthCavity.position.set(0, -0.064, 0.214);
+  mouthCavity.scale.set(1.18, 0.78, 0.35);
+  tongueGroup.add(mouthCavity);
+
+  const droopingTongue = createDroopingTongue(gradientMap);
+  droopingTongue.position.set(0, -0.09, 0.234);
+  droopingTongue.rotation.x = -0.45;
+  tongueGroup.add(droopingTongue);
+  headPivot.add(tongueGroup);
 
   const setExpression = (expr: Exclude<NailongExpression, 'auto'>): void => {
     eyeL.visible = false;
@@ -398,13 +417,19 @@ export function buildNailong(gradientMap: THREE.DataTexture): ToonCharacterRig {
     sleepyEyesGroup.visible = false;
     cryGroup.visible = false;
     browGroup.visible = false;
-    browL.rotation.z = -0.35;
-    browR.rotation.z = 0.35;
+    browL.rotation.z = Math.PI / 2 - 0.32;
+    browR.rotation.z = Math.PI / 2 + 0.32;
     tongueGroup.visible = false;
     smileMouth.visible = false;
     poutMouth.visible = false;
+    sleepyMouth.visible = false;
 
     switch (expr) {
+      case 'normal':
+        eyeL.visible = true;
+        eyeR.visible = true;
+        smileMouth.visible = true;
+        break;
       case 'bleh':
         eyeL.visible = true;
         eyeR.visible = true;
@@ -429,8 +454,8 @@ export function buildNailong(gradientMap: THREE.DataTexture): ToonCharacterRig {
         eyeR.visible = true;
         eyeR.scale.y = 0.25;
         browGroup.visible = true;
-        browL.rotation.z = 0.15;
-        browR.rotation.z = 0.25;
+        browL.rotation.z = Math.PI / 2 + 0.12;
+        browR.rotation.z = Math.PI / 2 - 0.18;
         smileMouth.visible = true;
         break;
       case 'starry':
@@ -444,14 +469,13 @@ export function buildNailong(gradientMap: THREE.DataTexture): ToonCharacterRig {
         break;
       case 'sleepy':
         sleepyEyesGroup.visible = true;
-        poutMouth.visible = true;
+        sleepyMouth.visible = true;
         break;
     }
   };
 
-  setExpression('bleh');
+  setExpression('normal');
 
-  // Attachment anchors for hats, bandanas, and held snacks
   const headAttach = new THREE.Group();
   headAttach.position.set(0, 0.22, 0.01);
   headPivot.add(headAttach);
@@ -461,7 +485,7 @@ export function buildNailong(gradientMap: THREE.DataTexture): ToonCharacterRig {
   bodyPivot.add(neckAttach);
 
   const mouthAttach = new THREE.Group();
-  mouthAttach.position.set(0, -0.075, 0.245);
+  mouthAttach.position.set(0, -0.068, 0.236);
   headPivot.add(mouthAttach);
 
   return {

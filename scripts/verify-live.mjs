@@ -67,7 +67,13 @@ try {
   });
 
   await page.goto('http://127.0.0.1:4194/', { waitUntil: 'networkidle' });
-  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: /Open Camera/i }).waitFor({ timeout: 5000 });
+
+  // Verify "You" -> "Ian" rename on Welcome modal
+  const welcomeText = await page.locator('body').innerText();
+  if (!welcomeText.includes('Ian & Cole') || welcomeText.includes('You & Cole')) {
+    throw new Error(`Expected "Ian & Cole" on Welcome modal, got: ${welcomeText}`);
+  }
 
   await page.getByRole('button', { name: /Open Camera/i }).click();
   await page.waitForTimeout(800);
@@ -207,9 +213,15 @@ try {
     throw new Error(`Ball fetch sequence failed: sawThrown=${sawThrown}, sawCarried=${sawCarried}`);
   }
 
-  // 8. Select All 6 + No-Drag Check + Laser Compaction Stress
+  // 8. Select All 6 + Verify "Ian" in Squad + No-Drag Check + Movement Smoothness & Laser Stress
   await page.getByTestId('controls-toggle-btn').click(); // close drawer
   await page.getByTestId('squad-toggle-btn').click();
+  if ((await page.getByTestId('squad-popover').getByRole('button', { name: /Ian/i }).count()) === 0) {
+    throw new Error('Expected "Ian" button in Squad popover!');
+  }
+  if ((await page.getByTestId('squad-popover').getByRole('button', { name: /^.*You$/i }).count()) > 0) {
+    throw new Error('"You" button should have been renamed to "Ian"!');
+  }
   await page.getByRole('button', { name: /✨ All/i }).click();
   await page.getByTestId('squad-toggle-btn').click();
   await page.waitForTimeout(500);
@@ -225,24 +237,52 @@ try {
     throw new Error(`Drag should be disabled! worldPos=${JSON.stringify(dbgNoDrag.worldPos)}`);
   }
 
-  // Laser mode spacing stress
+  // Movement smoothness stress: floor tap + treat + laser sweep sampled over 15 frames
+  await page.mouse.click(260, 470);
   await page.getByTestId('controls-toggle-btn').click();
+  await page.getByRole('button', { name: /Treat/i }).click();
   await page.getByRole('button', { name: /Laser/i }).click();
   await page.getByTestId('controls-toggle-btn').click();
-  await page.mouse.move(180, 440);
+  await page.mouse.move(120, 440);
   await page.mouse.down();
-  await page.mouse.move(195, 445);
+  await page.mouse.move(250, 455, { steps: 5 });
   await page.mouse.up();
-  await page.waitForTimeout(1600);
-  const dbgLaser = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
-  if (dbgLaser.minPairwiseDist < 0.34) {
-    throw new Error(`Characters compacted too closely in Laser mode: minDist=${dbgLaser.minPairwiseDist}`);
-  }
-  for (const c of dbgLaser.characters) {
-    if (Math.abs(c.ndcX) > 1.0) {
-      throw new Error(`Character ${c.id} crossed screen edge during Laser: ndcX=${c.ndcX}`);
+
+  let prevChars = null;
+  let maxYawDelta = 0;
+  let maxPosStep = 0;
+  let minDistStress = Infinity;
+  const wrapAngle = (d) => {
+    const TAU = Math.PI * 2;
+    return ((((d + Math.PI) % TAU) + TAU) % TAU) - Math.PI;
+  };
+  for (let f = 0; f < 15; f++) {
+    await page.waitForTimeout(90);
+    const dbg = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
+    if (dbg.minPairwiseDist < minDistStress) minDistStress = dbg.minPairwiseDist;
+    for (const c of dbg.characters) {
+      if (Math.abs(c.ndcX) > 1.0) {
+        throw new Error(`Character ${c.id} crossed screen edge during movement stress: ndcX=${c.ndcX}`);
+      }
+      if (prevChars) {
+        const prev = prevChars.find((p) => p.id === c.id);
+        if (prev) {
+          const yd = Math.abs(wrapAngle(c.yaw - prev.yaw));
+          const pd = Math.hypot(c.x - prev.x, c.z - prev.z);
+          if (yd > maxYawDelta) maxYawDelta = yd;
+          if (pd > maxPosStep) maxPosStep = pd;
+        }
+      }
     }
+    prevChars = dbg.characters;
   }
+  if (minDistStress < 0.32) {
+    throw new Error(`Characters compacted too closely in movement stress: minDist=${minDistStress}`);
+  }
+  if (maxYawDelta >= 0.85 || maxPosStep >= 0.25) {
+    throw new Error(`Movement jitter/teleport detected: maxYawDelta=${maxYawDelta}, maxPosStep=${maxPosStep}`);
+  }
+  const dbgLaser = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
   await page.screenshot({ path: `${SCREENSHOT_DIR}/v22-06-all6-laser.png` });
 
   // Turn off laser

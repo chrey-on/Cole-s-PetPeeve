@@ -14,7 +14,7 @@ export const WelcomeModal: React.FC<WelcomeModalProps> = ({ onStart }) => {
         </div>
         <h1 className="font-display text-xl font-bold tracking-tight">Cole&apos;s PetPeeve</h1>
         <p className="text-xs text-stone-600 leading-relaxed">
-          Sunny, Mochi, Bruno, Nailong, You &amp; Cole — plus your Barkada! Tap to walk or pet,
+          Sunny, Mochi, Bruno, Nailong, Ian &amp; Cole — plus your Barkada! Tap to walk or pet,
           tilt for landscape, play Couple Skits &amp; 4-Cut photobooths right inside your camera.
         </p>
         <button

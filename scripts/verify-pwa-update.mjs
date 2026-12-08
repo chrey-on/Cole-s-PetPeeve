@@ -57,15 +57,15 @@ try {
   });
   const page = await context.newPage();
 
-  // 1. Seed simulated installed v7 state on same origin (via static manifest page so no SW JS races)
+  // 1. Seed simulated installed v8 state on same origin (via static manifest page so no SW JS races)
   await page.goto('http://127.0.0.1:4194/manifest.webmanifest', { waitUntil: 'domcontentloaded' });
   await page.evaluate(async () => {
     const regs = await navigator.serviceWorker.getRegistrations();
     await Promise.all(regs.map((r) => r.unregister()));
     const keys = await caches.keys();
     await Promise.all(keys.map((k) => caches.delete(k)));
-    const oldCache = await caches.open('coles-petpeeve-v7');
-    await oldCache.put('./', new Response('old-v7-html'));
+    const oldCache = await caches.open('coles-petpeeve-v8');
+    await oldCache.put('./', new Response('old-v8-html'));
     localStorage.setItem(
       'coles_petpeeve_snaps_v1',
       JSON.stringify([{ id: 'seed-snap-1', createdAt: 1700000000000, dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }])
@@ -77,7 +77,7 @@ try {
     if (msg.type() === 'error') errors.push(`CONSOLE_ERR: ${msg.text()}`);
   });
 
-  // 2. Navigate to app so v8 SW installs, activates, purges v7, and claims clients
+  // 2. Navigate to app so v9 SW installs, activates, purges v8, and claims clients
   await page.goto('http://127.0.0.1:4194/', { waitUntil: 'networkidle' });
   await page.waitForTimeout(1600);
   await page.waitForLoadState('networkidle');
@@ -97,11 +97,11 @@ try {
     };
   });
 
-  if (pwaCheck.keys.includes('coles-petpeeve-v7')) {
-    throw new Error(`Old v7 cache was NOT purged! Keys: ${pwaCheck.keys.join(', ')}`);
+  if (pwaCheck.keys.includes('coles-petpeeve-v8')) {
+    throw new Error(`Old v8 cache was NOT purged! Keys: ${pwaCheck.keys.join(', ')}`);
   }
-  if (!pwaCheck.keys.includes('coles-petpeeve-v8')) {
-    throw new Error(`New v8 cache missing! Keys: ${pwaCheck.keys.join(', ')}`);
+  if (!pwaCheck.keys.includes('coles-petpeeve-v9')) {
+    throw new Error(`New v9 cache missing! Keys: ${pwaCheck.keys.join(', ')}`);
   }
   if (!pwaCheck.snapsRaw || !pwaCheck.snapsRaw.includes('seed-snap-1')) {
     throw new Error('User snaps in localStorage were lost during PWA update!');

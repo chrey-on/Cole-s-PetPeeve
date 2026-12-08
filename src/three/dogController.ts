@@ -62,6 +62,10 @@ export class DogController {
   private earVel = 0;
   private poseTiltDir = 1;
   private squishPhase = 0;
+  private vx = 0;
+  private vz = 0;
+  private isWalking = false;
+  private blockedTimer = 0;
 
   constructor(
     desc: CharacterDescriptor,
@@ -81,6 +85,21 @@ export class DogController {
         x: THREE.MathUtils.clamp(x, -1.65, 1.65),
         z: THREE.MathUtils.clamp(z, -2.5, 1.15),
       }));
+  }
+
+  public isMoving(): boolean {
+    return this.isWalking;
+  }
+
+  public getSpeed(): number {
+    return Math.hypot(this.vx, this.vz);
+  }
+
+  public syncIdleTarget(): void {
+    if (this.isWalking) return;
+    const clamped = this.clampTarget(this.root.position.x, this.root.position.z);
+    this.targetX = clamped.x;
+    this.targetZ = clamped.z;
   }
 
   private tryHop(vy: number): void {
@@ -305,50 +324,123 @@ export class DogController {
     const dz = this.targetZ - this.root.position.z;
     const dist = Math.hypot(dx, dz);
 
-    let speed = 0;
-    if (this.state === 'chase') speed = 1.85;
-    else if (this.state === 'retrieve') speed = 1.45;
-    else if (this.state === 'walk') speed = 1.25;
-    else if (this.state === 'roam') speed = 0.65;
-    else if (this.state === 'skit') speed = 1.55;
+    let maxSpeed = 0;
+    if (this.state === 'chase') maxSpeed = 1.85;
+    else if (this.state === 'retrieve') maxSpeed = 1.45;
+    else if (this.state === 'walk') maxSpeed = 1.25;
+    else if (this.state === 'roam') maxSpeed = 0.65;
+    else if (this.state === 'skit') maxSpeed = 1.55;
 
-    const moving = speed > 0 && dist > 0.08;
-    if (moving) {
+    // Hysteresis prevents 60 Hz start/stop flip-flopping near target
+    if (maxSpeed <= 0) {
+      this.isWalking = false;
+    } else if (this.isWalking) {
+      if (dist <= 0.06) this.isWalking = false;
+    } else if (dist >= 0.14) {
+      this.isWalking = true;
+    }
+
+    let desVx = 0;
+    let desVz = 0;
+
+    if (this.isWalking) {
+      const arriveScale = this.state === 'chase' ? 1 : Math.min(1, dist / 0.35);
+      const seekSpeed = maxSpeed * Math.max(0.28, arriveScale);
       let dirX = dx / dist;
       let dirZ = dz / dist;
 
-      // Gentle steering avoidance so crossing characters arc smoothly around each other
+      // Soft velocity-level separation + deterministic tangential slide
+      let blockedByNeighbor = false;
       if (neighbors.length > 0 && this.state !== 'skit') {
-        let avoidX = 0;
-        let avoidZ = 0;
+        let sepX = 0;
+        let sepZ = 0;
+        const avoidRad = 0.68;
         for (const other of neighbors) {
           if (other === this) continue;
           const ox = this.root.position.x - other.root.position.x;
           const oz = this.root.position.z - other.root.position.z;
           const od = Math.hypot(ox, oz);
-          if (od > 0.001 && od < 0.62) {
-            const weight = (0.62 - od) / 0.62;
-            avoidX += (ox / od) * weight;
-            avoidZ += (oz / od) * weight;
+          if (od > 0.001 && od < avoidRad) {
+            const weight = (avoidRad - od) / avoidRad;
+            const nx = ox / od;
+            const nz = oz / od;
+            sepX += nx * weight;
+            sepZ += nz * weight;
+
+            // Tangential slide so crossing characters curve smoothly past each other
+            const sideSign = this.id < other.id ? 1 : -1;
+            sepX += -nz * sideSign * weight * 0.65;
+            sepZ += nx * sideSign * weight * 0.65;
+
+            if (this.state !== 'chase' && this.state !== 'retrieve' && dist < 0.72 && od < 0.62) {
+              const otherToGoal = Math.hypot(
+                this.targetX - other.root.position.x,
+                this.targetZ - other.root.position.z
+              );
+              if (otherToGoal < dist) {
+                blockedByNeighbor = true;
+              }
+            }
           }
         }
-        const steerX = dirX + avoidX * 0.48;
-        const steerZ = dirZ + avoidZ * 0.48;
-        const steerLen = Math.hypot(steerX, steerZ);
-        if (steerLen > 0.01) {
-          dirX = steerX / steerLen;
-          dirZ = steerZ / steerLen;
+
+        const sepLen = Math.hypot(sepX, sepZ);
+        if (sepLen > 0.001) {
+          const blend = Math.min(1.1, sepLen);
+          const sX = dirX + (sepX / sepLen) * blend * 0.85;
+          const sZ = dirZ + (sepZ / sepLen) * blend * 0.85;
+          const sLen = Math.hypot(sX, sZ);
+          if (sLen > 0.01) {
+            dirX = sX / sLen;
+            dirZ = sZ / sLen;
+          }
         }
       }
 
-      const step = Math.min(dist, speed * dt);
-      this.root.position.x += dirX * step;
-      this.root.position.z += dirZ * step;
-      const desiredYaw = Math.atan2(dirX, dirZ);
-      this.root.rotation.y = lerpAngle(this.root.rotation.y, desiredYaw, dt * 8.5);
-      this.walkCycle += dt * (this.state === 'chase' ? 14 : 9.5);
+      if (blockedByNeighbor) {
+        this.blockedTimer += dt;
+        if (this.blockedTimer > 0.35) {
+          this.targetX = this.root.position.x;
+          this.targetZ = this.root.position.z;
+          this.isWalking = false;
+          this.blockedTimer = 0;
+        }
+      } else {
+        this.blockedTimer = Math.max(0, this.blockedTimer - dt * 2);
+      }
+
+      if (this.isWalking) {
+        desVx = dirX * seekSpeed;
+        desVz = dirZ * seekSpeed;
+      }
     } else {
-      if (this.poseOnArrive && this.state === 'walk') {
+      this.blockedTimer = 0;
+    }
+
+    // Smooth exponential velocity damping
+    const accelRate = this.isWalking ? 8.5 : 12.0;
+    const dampT = 1 - Math.exp(-accelRate * dt);
+    this.vx += (desVx - this.vx) * dampT;
+    this.vz += (desVz - this.vz) * dampT;
+
+    let curSpeed = Math.hypot(this.vx, this.vz);
+    if (!this.isWalking && curSpeed < 0.015) {
+      this.vx = 0;
+      this.vz = 0;
+      curSpeed = 0;
+    }
+
+    if (curSpeed > 0) {
+      this.root.position.x += this.vx * dt;
+      this.root.position.z += this.vz * dt;
+    }
+
+    const moving = curSpeed > 0.14;
+    if (curSpeed > 0.18) {
+      const desiredYaw = Math.atan2(this.vx, this.vz);
+      this.root.rotation.y = lerpAngle(this.root.rotation.y, desiredYaw, 1 - Math.exp(-7.5 * dt), dt);
+    } else {
+      if (this.poseOnArrive && this.state === 'walk' && !this.isWalking) {
         this.poseOnArrive = false;
         this.state = 'pose';
         this.stateTimer = 1.4;
@@ -359,7 +451,7 @@ export class DogController {
         const wx = watchPos.x - this.root.position.x;
         const wz = watchPos.z - this.root.position.z;
         const watchYaw = Math.atan2(wx, wz) * 0.65;
-        this.root.rotation.y = lerpAngle(this.root.rotation.y, watchYaw, dt * 6);
+        this.root.rotation.y = lerpAngle(this.root.rotation.y, watchYaw, 1 - Math.exp(-6.0 * dt), dt);
       } else {
         const faceYaw =
           this.state === 'skit' && this.activeSkit === 'hug'
@@ -367,8 +459,12 @@ export class DogController {
               ? 0.35
               : -0.35
             : 0;
-        this.root.rotation.y = lerpAngle(this.root.rotation.y, faceYaw, dt * 7);
+        this.root.rotation.y = lerpAngle(this.root.rotation.y, faceYaw, 1 - Math.exp(-6.5 * dt), dt);
       }
+    }
+
+    if (curSpeed > 0.02) {
+      this.walkCycle += dt * (4.0 + curSpeed * 6.5);
     }
 
     if (this.hopY > 0 || this.hopVy !== 0) {
@@ -433,6 +529,7 @@ export class DogController {
     let scaleY = 1;
     let scaleZ = 1;
 
+    const moveBlend = Math.min(1, curSpeed / 0.65);
     if (this.state === 'squish') {
       this.squishPhase += dt * 12;
       const damp = Math.exp(-this.squishPhase * 0.22);
@@ -452,8 +549,8 @@ export class DogController {
       bodyPitch = -0.18;
     } else if (this.state === 'munch') {
       bodyPitch = 0.24 + Math.sin(this.elapsed * 20) * 0.09;
-    } else if (moving) {
-      rootBounceY = Math.abs(Math.sin(this.walkCycle)) * 0.032;
+    } else if (moveBlend > 0.05) {
+      rootBounceY = Math.abs(Math.sin(this.walkCycle)) * 0.03 * moveBlend;
     }
 
     // Lift root.position.y so puppy legs (attached to scaleWrap) never detach from torso!
@@ -467,13 +564,13 @@ export class DogController {
       THREE.MathUtils.lerp(this.rig.bodyPivot.scale.z, scaleZ, dt * 14)
     );
 
-    const swing = moving ? Math.sin(this.walkCycle) * 0.55 : 0;
+    const swing = Math.sin(this.walkCycle) * 0.52 * moveBlend;
     const sitFront = isSitPuppy ? -0.18 : 0;
     const sitBack = isSitPuppy ? -0.95 : 0;
-    this.rig.legFL.rotation.x = moving ? swing : sitFront;
-    this.rig.legFR.rotation.x = moving ? -swing : sitFront;
-    this.rig.legBL.rotation.x = moving ? -swing : sitBack;
-    this.rig.legBR.rotation.x = moving ? swing : sitBack;
+    this.rig.legFL.rotation.x = THREE.MathUtils.lerp(this.rig.legFL.rotation.x, moveBlend > 0.05 ? swing : sitFront, dt * 12);
+    this.rig.legFR.rotation.x = THREE.MathUtils.lerp(this.rig.legFR.rotation.x, moveBlend > 0.05 ? -swing : sitFront, dt * 12);
+    this.rig.legBL.rotation.x = THREE.MathUtils.lerp(this.rig.legBL.rotation.x, moveBlend > 0.05 ? -swing : sitBack, dt * 12);
+    this.rig.legBR.rotation.x = THREE.MathUtils.lerp(this.rig.legBR.rotation.x, moveBlend > 0.05 ? swing : sitBack, dt * 12);
 
     if (this.rig.armL && this.rig.armR) {
       const isDragon = this.rig.kind === 'dragon';
@@ -546,8 +643,10 @@ export class DogController {
   }
 }
 
-function lerpAngle(a: number, b: number, t: number): number {
+function lerpAngle(a: number, b: number, t: number, dt = 0.016): number {
   const TAU = Math.PI * 2;
   const diff = ((((b - a + Math.PI) % TAU) + TAU) % TAU) - Math.PI;
-  return a + diff * Math.min(1, t);
+  const maxStep = 5.5 * dt;
+  const delta = THREE.MathUtils.clamp(diff * Math.min(1, t), -maxStep, maxStep);
+  return a + delta;
 }

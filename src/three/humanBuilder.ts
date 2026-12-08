@@ -58,7 +58,7 @@ export function buildHumanCharacter(
       : isYou
         ? {
             id: 'bestie_you',
-            name: 'You',
+            name: 'Ian',
             skinTone: '#f3c69f',
             hairStyle: 'fluffy',
             hairColor: '#26242b',

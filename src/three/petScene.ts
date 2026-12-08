@@ -214,6 +214,8 @@ export class PetSceneManager {
           x: number;
           y: number;
           z: number;
+          yaw: number;
+          speed: number;
           ndcX: number;
           ndcY: number;
           state: string;
@@ -242,6 +244,8 @@ export class PetSceneManager {
           x: c.root.position.x,
           y: c.root.position.y,
           z: c.root.position.z,
+          yaw: c.root.rotation.y,
+          speed: c.getSpeed(),
           ndcX: p.x,
           ndcY: p.y,
           state: c.state,
@@ -851,30 +855,30 @@ export class PetSceneManager {
       const clamped = this.clampFloorTarget(floorHit.x, floorHit.z);
       this.callbacks.onFx({ type: 'ripple', x: clientX, y: clientY });
       const active = this.getActiveControllers();
+      const goals: { x: number; z: number }[] = [];
       if (active.length >= 4 && !this.isEffectiveLandscape()) {
         const frontCount = Math.ceil(active.length / 2);
-        active.forEach((ctrl, idx) => {
+        active.forEach((_ctrl, idx) => {
           const isFront = idx < frontCount;
           const rowCount = isFront ? frontCount : active.length - frontCount;
           const rowIdx = isFront ? idx : idx - frontCount;
-          const offsetX = rowCount > 1 ? (rowIdx - (rowCount - 1) / 2) * 0.46 : 0;
-          const offsetZ = isFront ? 0.24 : -0.34;
-          const goal = this.clampFloorTarget(clamped.x + offsetX, clamped.z + offsetZ);
-          ctrl.targetX = goal.x;
-          ctrl.targetZ = goal.z;
-          ctrl.state = 'walk';
-          ctrl.stateTimer = 2.6;
+          const offsetX = rowCount > 1 ? (rowIdx - (rowCount - 1) / 2) * 0.54 : 0;
+          const offsetZ = isFront ? 0.28 : -0.36;
+          goals.push(this.clampFloorTarget(clamped.x + offsetX, clamped.z + offsetZ));
         });
       } else {
-        active.forEach((ctrl, idx) => {
-          const offset = active.length > 1 ? (idx - (active.length - 1) / 2) * 0.52 : 0;
-          const goal = this.clampFloorTarget(clamped.x + offset, clamped.z);
-          ctrl.targetX = goal.x;
-          ctrl.targetZ = goal.z;
-          ctrl.state = 'walk';
-          ctrl.stateTimer = 2.6;
+        active.forEach((_ctrl, idx) => {
+          const offset = active.length > 1 ? (idx - (active.length - 1) / 2) * 0.56 : 0;
+          goals.push(this.clampFloorTarget(clamped.x + offset, clamped.z));
         });
       }
+      this.deconflictTargets(goals, 0.56);
+      active.forEach((ctrl, idx) => {
+        ctrl.targetX = goals[idx].x;
+        ctrl.targetZ = goals[idx].z;
+        ctrl.state = 'walk';
+        ctrl.stateTimer = 2.6;
+      });
     }
   }
 
@@ -964,11 +968,52 @@ export class PetSceneManager {
     this.callbacks.onFx({ type: 'particle', x, y, char, color });
   }
 
+  private deconflictTargets(goals: { x: number; z: number }[], minGap = 0.56): void {
+    if (goals.length < 2) return;
+    for (let pass = 0; pass < 4; pass++) {
+      for (let i = 0; i < goals.length; i++) {
+        for (let j = i + 1; j < goals.length; j++) {
+          const a = goals[i];
+          const b = goals[j];
+          let dx = b.x - a.x;
+          let dz = b.z - a.z;
+          let d = Math.hypot(dx, dz);
+          if (d < minGap) {
+            if (d < 0.001) {
+              dx = (i % 2 === 0 ? 1 : -1) * 0.02;
+              dz = i < j ? -0.02 : 0.02;
+              d = Math.hypot(dx, dz);
+            }
+            const halfW = this.getVisibleHalfWidthAtZ((a.z + b.z) * 0.5);
+            let nx = dx / d;
+            let nz = dz / d;
+            if ((Math.abs(a.x) >= halfW - 0.06 || Math.abs(b.x) >= halfW - 0.06) && Math.abs(nz) < 0.4) {
+              nz += i < j ? -0.5 : 0.5;
+              const len = Math.hypot(nx, nz) || 1;
+              nx /= len;
+              nz /= len;
+            }
+            const push = (minGap - d) * 0.5;
+            a.x -= nx * push;
+            a.z -= nz * push;
+            b.x += nx * push;
+            b.z += nz * push;
+          }
+        }
+      }
+      for (let i = 0; i < goals.length; i++) {
+        const c = this.clampFloorTarget(goals[i].x, goals[i].z);
+        goals[i].x = c.x;
+        goals[i].z = c.z;
+      }
+    }
+  }
+
   /**
-   * Wall-aware smooth pairwise XZ separation + frustum boundary clamping
-   * so characters never compact, clip outlines, or oscillate against screen edges.
+   * Gentle frame-rate-independent XZ overlap guard + idle-target sync
+   * so characters never ping-pong or fight over occupied spots.
    */
-  private resolveCharacterCollisions(active: DogController[]): void {
+  private resolveCharacterCollisions(active: DogController[], dt: number): void {
     if (active.length < 2) {
       active.forEach((c) => {
         const clamped = this.clampFloorTarget(c.root.position.x, c.root.position.z);
@@ -981,14 +1026,14 @@ export class PetSceneManager {
     const isCouplePair = (a: DogController, b: DogController) =>
       (a.id === 'you' && b.id === 'cole') || (a.id === 'cole' && b.id === 'you');
 
-    for (let iter = 0; iter < 4; iter++) {
+    for (let iter = 0; iter < 2; iter++) {
       for (let i = 0; i < active.length; i++) {
         for (let j = i + 1; j < active.length; j++) {
           const ctrlA = active[i];
           const ctrlB = active[j];
           const a = ctrlA.root.position;
           const b = ctrlB.root.position;
-          const minDist = this.isCoupleHugging && isCouplePair(ctrlA, ctrlB) ? 0.36 : 0.54;
+          const minDist = this.isCoupleHugging && isCouplePair(ctrlA, ctrlB) ? 0.34 : 0.50;
 
           let dx = b.x - a.x;
           let dz = b.z - a.z;
@@ -1006,7 +1051,6 @@ export class PetSceneManager {
 
             let nx = dx / dist;
             let nz = dz / dist;
-            // When pinned horizontally near a tight screen edge, stagger smoothly in Z
             if (nearWall && Math.abs(nz) < 0.35) {
               nz += i < j ? -0.45 : 0.45;
               const len = Math.hypot(nx, nz) || 1;
@@ -1014,11 +1058,14 @@ export class PetSceneManager {
               nz /= len;
             }
 
-            const push = (minDist - dist) * 0.42;
+            const gain = dist < 0.3 ? 0.5 : Math.min(0.42, dt * 11);
+            const push = (minDist - dist) * gain;
             a.x -= nx * push;
             a.z -= nz * push;
             b.x += nx * push;
             b.z += nz * push;
+            ctrlA.syncIdleTarget();
+            ctrlB.syncIdleTarget();
           }
         }
       }
@@ -1072,45 +1119,52 @@ export class PetSceneManager {
 
     const active = this.getActiveControllers();
     const chasers = active.filter((c) => c.rig.kind !== 'human');
-    let closestBallChaser: DogController | null = null;
-    if (
-      !this.laserActive &&
-      this.activeBall &&
-      this.activeBall.landed &&
-      this.activeBall.phase === 'thrown' &&
-      chasers.length > 0
-    ) {
-      const bp = this.activeBall.mesh.position;
-      closestBallChaser = chasers.reduce((best, curr) => {
-        const db = Math.hypot(best.root.position.x - bp.x, best.root.position.z - bp.z);
-        const dc = Math.hypot(curr.root.position.x - bp.x, curr.root.position.z - bp.z);
+    let primaryChaser: DogController | null = null;
+    const primaryTargetPos = baseChase || treatPos;
+    if (primaryTargetPos && chasers.length > 0 && (treatPos || !this.laserActive)) {
+      primaryChaser = chasers.reduce((best, curr) => {
+        const db = Math.hypot(best.root.position.x - primaryTargetPos.x, best.root.position.z - primaryTargetPos.z);
+        const dc = Math.hypot(curr.root.position.x - primaryTargetPos.x, curr.root.position.z - primaryTargetPos.z);
         return dc < db ? curr : best;
       }, chasers[0]);
     }
 
-    active.forEach((ctrl) => {
-      let spacedChase: THREE.Vector3 | null = null;
-      if (baseChase && ctrl.rig.kind !== 'human') {
-        if (ctrl === closestBallChaser || chasers.length === 1) {
-          spacedChase = baseChase;
+    const computeFlankedTargets = (center: THREE.Vector3 | null): Map<DogController, THREE.Vector3> => {
+      const map = new Map<DogController, THREE.Vector3>();
+      if (!center || chasers.length === 0) return map;
+      const goals: { ctrl: DogController; x: number; z: number }[] = [];
+      const others = primaryChaser ? chasers.filter((c) => c !== primaryChaser) : chasers;
+      chasers.forEach((ctrl) => {
+        if (ctrl === primaryChaser || chasers.length === 1) {
+          const c = this.clampFloorTarget(center.x, center.z);
+          goals.push({ ctrl, x: c.x, z: c.z });
         } else {
-          const others = closestBallChaser
-            ? chasers.filter((c) => c !== closestBallChaser)
-            : chasers;
           const idx = Math.max(0, others.indexOf(ctrl));
           const angle = (idx / Math.max(1, others.length)) * Math.PI * 2;
-          const rad = 0.46;
-          spacedChase = new THREE.Vector3(
-            baseChase.x + Math.cos(angle) * rad,
-            baseChase.y,
-            baseChase.z + Math.sin(angle) * rad
-          );
+          const rad = 0.56;
+          const c = this.clampFloorTarget(center.x + Math.cos(angle) * rad, center.z + Math.sin(angle) * rad);
+          goals.push({ ctrl, x: c.x, z: c.z });
         }
-      }
-      ctrl.update(dt, spacedChase, treatPos, watchPos, active);
+      });
+      this.deconflictTargets(goals, 0.56);
+      goals.forEach((g) => map.set(g.ctrl, new THREE.Vector3(g.x, center.y, g.z)));
+      return map;
+    };
+
+    const chaseGoals = computeFlankedTargets(baseChase);
+    const treatGoals = baseChase ? new Map<DogController, THREE.Vector3>() : computeFlankedTargets(treatPos);
+
+    active.forEach((ctrl) => {
+      ctrl.update(
+        dt,
+        chaseGoals.get(ctrl) ?? null,
+        treatGoals.get(ctrl) ?? null,
+        watchPos,
+        active
+      );
     });
 
-    this.resolveCharacterCollisions(active);
+    this.resolveCharacterCollisions(active, dt);
 
     this.renderer.render(this.scene, this.camera);
   };

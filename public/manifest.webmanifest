@@ -1,7 +1,7 @@
 {
   "name": "Cole's PetPeeve",
   "short_name": "PetPeeve",
-  "description": "Live camera AR with Sunny, Mochi, Bruno, Nailong, You & Cole, and your Barkada!",
+  "description": "Live camera AR with Sunny, Mochi, Bruno, Nailong, Ian & Cole, and your Barkada!",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",

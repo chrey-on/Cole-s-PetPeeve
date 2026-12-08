@@ -75,8 +75,20 @@ export const BestieCreatorModal: React.FC<BestieCreatorModalProps> = ({
       await navigator.clipboard.writeText(url);
       setCopiedId(bestie.id);
       window.setTimeout(() => setCopiedId(null), 1800);
+      return;
     } catch {
-      // ignore clipboard errors
+      // Fall back to Web Share API on mobile webviews without clipboard access
+    }
+    try {
+      const nav = navigator as Navigator & { share?: (data: ShareData) => Promise<void> };
+      if (nav.share) {
+        await nav.share({
+          title: `${bestie.name} on Cole's PetPeeve`,
+          url,
+        });
+      }
+    } catch {
+      // Ignore share cancellation
     }
   };
 

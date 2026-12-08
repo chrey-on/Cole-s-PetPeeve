@@ -37,7 +37,7 @@ export const GalleryModal: React.FC<GalleryModalProps> = ({
         <div className="flex-1 overflow-y-auto p-3">
           {snaps.length === 0 ? (
             <p className="text-center text-xs text-stone-400 py-10">
-              No snaps yet. Tap the shutter button to capture Sunny, Mochi, Bruno, Nailong, You &amp; Cole!
+              No snaps yet. Tap the shutter button to capture Sunny, Mochi, Bruno, Nailong, Ian &amp; Cole!
             </p>
           ) : (
             <div className="grid grid-cols-2 gap-2.5">

@@ -129,7 +129,7 @@ export const CHARACTER_MAP: Record<CoreCharacterId, CharacterMeta> = {
   },
   you: {
     id: 'you',
-    name: 'You',
+    name: 'Ian',
     subtitle: 'Track Jacket',
     emoji: '🕶️',
     accentColor: '#3f3f46',

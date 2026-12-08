@@ -1,4 +1,4 @@
-const CACHE_NAME = 'coles-petpeeve-v8';
+const CACHE_NAME = 'coles-petpeeve-v9';
 const CORE_ASSETS = [
   './',
   './index.html',

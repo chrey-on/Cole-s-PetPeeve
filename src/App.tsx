@@ -1,415 +1,519 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
-import type { SquadMode } from './data/dogs';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import {
+  type CharacterId,
+  type CoupleSkitId,
+  type NailongExpression,
+  type PropItemId,
+  type WeatherEffectId,
+} from './data/dogs';
+import {
+  decodeBestieShareParam,
+  loadBesties,
+  saveBesties,
+  type BestieConfig,
+} from './data/besties';
+import {
+  MATCH_FACE_CHALLENGES,
+  SPEECH_BUBBLES,
+  SPOTLIGHT_PROMPTS,
+  type MatchFaceChallenge,
+  type SpotlightPrompt,
+} from './data/prompts';
 import { FILTER_MAP, type FilterId } from './data/filters';
 import type { AccessoryId } from './three/accessories';
 import { PetSceneManager, type ScreenFxEvent } from './three/petScene';
 import {
-  startCameraStream,
-  stopCameraStream,
-  type CameraFacing
-} from './services/cameraService';
-import { captureCompositePng, drawVideoCover, saveOrShareDataUrl } from './services/captureComposite';
-import { loadSnaps, saveSnap, deleteSnap, type SavedSnap } from './services/galleryStore';
+  captureCompositePng,
+  composeFourCutStrip,
+  drawVideoCover,
+  saveOrShareDataUrl,
+  type SpeechBubbleBake,
+} from './services/captureComposite';
+import { deleteSnap, loadSnaps, saveSnap, type SavedSnap } from './services/galleryStore';
 import { soundEngine } from './services/soundEngine';
+import { subscribePwaUpdate, type PwaUpdateState } from './services/pwaUpdater';
 import {
   CameraTopBar,
   ScreenFxLayer,
-  type StudioBackdropId
+  type StudioBackdropId,
 } from './components/CameraOverlayHud';
 import { ControlTray, type TrayTab } from './components/ControlTray';
 import { GalleryModal } from './components/GalleryModal';
 import { WelcomeModal } from './components/WelcomeModal';
+import { BestieCreatorModal } from './components/BestieCreatorModal';
+import { DoodleEditorModal } from './components/DoodleEditorModal';
+import { SpeechBubbleOverlay } from './components/SpeechBubbleOverlay';
+import { UpdateBanner } from './components/UpdateBanner';
 
-const STUDIO_CLASSES: Record<StudioBackdropId, string> = {
-  daylight: 'bg-gradient-to-b from-sky-200 via-amber-100 to-lime-300',
-  cafe: 'bg-gradient-to-b from-orange-200 via-amber-200 to-amber-700',
-  night: 'bg-gradient-to-b from-indigo-950 via-indigo-900 to-slate-800'
+const STUDIO_CSS: Record<StudioBackdropId, string> = {
+  daylight: 'linear-gradient(180deg, #bae6fd 0%, #fef9c3 62%, #bef264 100%)',
+  cafe: 'linear-gradient(180deg, #fed7aa 0%, #fde68a 62%, #d6a374 100%)',
+  night: 'linear-gradient(180deg, #1e1b4b 0%, #312e81 62%, #1e293b 100%)',
 };
 
 export default function App() {
   const viewportRef = useRef<HTMLDivElement | null>(null);
-  const threeMountRef = useRef<HTMLDivElement | null>(null);
+  const stageRef = useRef<HTMLDivElement | null>(null);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const sceneRef = useRef<PetSceneManager | null>(null);
-  const recorderRef = useRef<{
-    mediaRecorder: MediaRecorder;
-    rafId: number;
-    chunks: BlobPart[];
-  } | null>(null);
-  const pinchStartRef = useRef<{ dist: number; scale: number } | null>(null);
-  const justPinchedRef = useRef(false);
-  const fxIdRef = useRef(0);
+  const recorderRef = useRef<MediaRecorder | null>(null);
+  const recordRafRef = useRef<number>(0);
 
-  const [showWelcome, setShowWelcome] = useState<boolean>(() => {
-    try {
-      return !localStorage.getItem('coles_petpeeve_seen_welcome');
-    } catch {
-      return true;
-    }
+  const [isLandscape, setIsLandscape] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth > window.innerHeight * 1.05 : false
+  );
+  const [pwaState, setPwaState] = useState<PwaUpdateState>({
+    updateReady: false,
+    justUpdated: false,
+    cacheName: null,
   });
-  const [squad, setSquad] = useState<SquadMode>('sunny');
-  const [accessory, setAccessory] = useState<AccessoryId>('beret');
-  const [filterId, setFilterId] = useState<FilterId>('ghibli');
-  const [dogScale, setDogScale] = useState<number>(1.0);
-  const [floorOffset, setFloorOffset] = useState<number>(0);
-  const [facingMode, setFacingMode] = useState<CameraFacing>('environment');
-  const [cameraActive, setCameraActive] = useState<boolean>(false);
-  const [studioMode, setStudioMode] = useState<boolean>(false);
+
+  const [besties, setBesties] = useState<BestieConfig[]>(() => loadBesties());
+  const [activeSquad, setActiveSquad] = useState<CharacterId[]>(['sunny', 'nailong', 'you', 'cole']);
+  const [bestieModalOpen, setBestieModalOpen] = useState(false);
+
+  const [showWelcome, setShowWelcome] = useState(true);
+  const [cameraActive, setCameraActive] = useState(false);
+  const [cameraError, setCameraError] = useState<string | null>(null);
+  const [facingMode, setFacingMode] = useState<'environment' | 'user'>('environment');
+  const [studioMode, setStudioMode] = useState(false);
   const [studioBackdrop, setStudioBackdrop] = useState<StudioBackdropId>('daylight');
-  const [muted, setMuted] = useState<boolean>(false);
-  const [openTab, setOpenTab] = useState<TrayTab>(null);
-  const [polaroidFrame, setPolaroidFrame] = useState<boolean>(true);
-  const [isRecording, setIsRecording] = useState<boolean>(false);
-  const [flashActive, setFlashActive] = useState<boolean>(false);
-  const [toastMsg, setToastMsg] = useState<string | null>(null);
-  const [lovePoints, setLovePoints] = useState<number>(0);
+
+  const [muted, setMuted] = useState(false);
+  const [lovePoints, setLovePoints] = useState(0);
+  const [openTab, setOpenTab] = useState<TrayTab>('toys');
+  const [accessory, setAccessory] = useState<AccessoryId>('none');
+  const [filterId, setFilterId] = useState<FilterId>('natural');
+  const [dogScale, setDogScale] = useState(1.0);
+  const [floorOffset, setFloorOffset] = useState(0);
+  const [polaroidFrame, setPolaroidFrame] = useState(true);
+
+  const [laserActive, setLaserActive] = useState(false);
+  const [nailongExpr, setNailongExpr] = useState<NailongExpression>('auto');
+  const [activeProp, setActiveProp] = useState<PropItemId | null>(null);
+  const [weatherFx, setWeatherFx] = useState<WeatherEffectId>('none');
+  const [bubblesTextActive, setBubblesTextActive] = useState(false);
+  const [speechBubbles, setSpeechBubbles] = useState<SpeechBubbleBake[]>([]);
+
+  const [fourCutStep, setFourCutStep] = useState<{ count: number; shot: number } | null>(null);
+  const [spotlightResult, setSpotlightResult] = useState<{
+    name: string;
+    prompt: SpotlightPrompt;
+  } | null>(null);
+  const [matchChallenge, setMatchChallenge] = useState<MatchFaceChallenge | null>(null);
+  const [doodleSource, setDoodleSource] = useState<string | null>(null);
+
   const [snaps, setSnaps] = useState<SavedSnap[]>(() => loadSnaps());
-  const [galleryOpen, setGalleryOpen] = useState<boolean>(false);
-  const [fxItems, setFxItems] = useState<(ScreenFxEvent & { id: number })[]>([]);
+  const [galleryOpen, setGalleryOpen] = useState(false);
+  const [isRecording, setIsRecording] = useState(false);
+  const [flashVisible, setFlashVisible] = useState(false);
+  const [toastMsg, setToastMsg] = useState<string | null>(null);
+  const [fxEvents, setFxEvents] = useState<Array<ScreenFxEvent & { id: number }>>([]);
+  const fxIdRef = useRef(0);
+  const dragRef = useRef<{ active: boolean; startX: number; startY: number; moved: boolean }>({
+    active: false,
+    startX: 0,
+    startY: 0,
+    moved: false,
+  });
 
   const showToast = useCallback((msg: string) => {
     setToastMsg(msg);
-    window.setTimeout(() => {
-      setToastMsg((prev) => (prev === msg ? null : prev));
-    }, 2200);
+    window.setTimeout(() => setToastMsg((prev) => (prev === msg ? null : prev)), 2600);
   }, []);
 
-  const pushFx = useCallback((fx: ScreenFxEvent) => {
+  const pushFx = useCallback((ev: ScreenFxEvent) => {
     const id = ++fxIdRef.current;
-    setFxItems((prev) => [...prev.slice(-16), { ...fx, id }]);
+    setFxEvents((prev) => [...prev.slice(-14), { ...ev, id }]);
     window.setTimeout(() => {
-      setFxItems((prev) => prev.filter((item) => item.id !== id));
-    }, 1150);
+      setFxEvents((prev) => prev.filter((item) => item.id !== id));
+    }, 950);
   }, []);
 
-  // Initialize Three.js PetSceneManager
+  // Subscribe to PWA updates
   useEffect(() => {
-    const mount = threeMountRef.current;
-    if (!mount) return;
+    return subscribePwaUpdate(setPwaState);
+  }, []);
 
-    const manager = new PetSceneManager(mount, {
+  // Import ?bestie= share link on mount
+  useEffect(() => {
+    const params = new URLSearchParams(window.location.search);
+    const shared = params.get('bestie');
+    if (!shared) return;
+    const decoded = decodeBestieShareParam(shared);
+    if (!decoded) return;
+    setBesties((prev) => {
+      const next = [decoded, ...prev.filter((b) => b.name !== decoded.name)].slice(0, 10);
+      saveBesties(next);
+      return next;
+    });
+    setActiveSquad((prev) => (prev.includes(decoded.id) ? prev : [...prev, decoded.id]));
+    showToast(`Imported Bestie ${decoded.name}! 🌟`);
+    params.delete('bestie');
+    const cleanUrl = `${window.location.pathname}${params.toString() ? `?${params.toString()}` : ''}`;
+    window.history.replaceState({}, '', cleanUrl);
+  }, [showToast]);
+
+  // Track Portrait vs Landscape resize cleanly
+  useEffect(() => {
+    const handleResize = () => {
+      setIsLandscape(window.innerWidth > window.innerHeight * 1.05);
+      sceneRef.current?.resize();
+    };
+    window.addEventListener('resize', handleResize);
+    return () => window.removeEventListener('resize', handleResize);
+  }, []);
+
+  // Initialize Three.js scene once
+  useEffect(() => {
+    const el = stageRef.current;
+    if (!el) return;
+
+    const manager = new PetSceneManager(el, {
       onFx: pushFx,
-      onPet: () => {
-        setLovePoints((p) => p + 1);
-        soundEngine.playPetChime();
-      },
-      onToyCatch: () => {
-        setLovePoints((p) => p + 2);
-        soundEngine.playToyCatch();
-      },
-      onReady: (loadedBreeds) => {
-        (window as unknown as {
-          __PETPEEVE_READY__?: string[];
-          __PETPEEVE_DEBUG__?: () => unknown;
-        }).__PETPEEVE_READY__ = loadedBreeds;
-        (window as unknown as {
-          __PETPEEVE_DEBUG__?: () => unknown;
-        }).__PETPEEVE_DEBUG__ = () => manager.getDebugState();
-      }
+      onPet: () => setLovePoints((p) => p + 1),
+      onToyCatch: () => setLovePoints((p) => p + 2),
+      onBubblePop: () => setLovePoints((p) => p + 1),
+      onReady: () => {},
     });
     sceneRef.current = manager;
 
-    const onResize = () => manager.resize();
-    window.addEventListener('resize', onResize);
-    const ro = new ResizeObserver(onResize);
-    ro.observe(mount);
-
     return () => {
-      window.removeEventListener('resize', onResize);
-      ro.disconnect();
       manager.dispose();
       sceneRef.current = null;
     };
   }, [pushFx]);
 
-  // Sync reactive state into Three.js scene
+  // Sync active squad & besties to 3D scene
   useEffect(() => {
-    sceneRef.current?.setSquad(squad);
-  }, [squad]);
+    sceneRef.current?.setSquad(activeSquad, besties);
+  }, [activeSquad, besties]);
 
+  // Update floating comic speech bubbles periodically when active
   useEffect(() => {
-    sceneRef.current?.setAccessory(accessory);
-  }, [accessory]);
-
-  useEffect(() => {
-    sceneRef.current?.setFilter(filterId);
-  }, [filterId]);
-
-  useEffect(() => {
-    sceneRef.current?.setDogScale(dogScale);
-  }, [dogScale]);
-
-  useEffect(() => {
-    sceneRef.current?.setFloorOffset(floorOffset);
-  }, [floorOffset]);
-
-  // Manage live camera stream
-  useEffect(() => {
-    let cancelled = false;
-
-    async function initCam() {
-      stopCameraStream(streamRef.current);
-      streamRef.current = null;
-
-      if (studioMode) {
-        setCameraActive(false);
-        return;
-      }
-
-      const res = await startCameraStream(facingMode);
-      if (cancelled) {
-        stopCameraStream(res.stream);
-        return;
-      }
-
-      if (res.stream && videoRef.current) {
-        streamRef.current = res.stream;
-        videoRef.current.srcObject = res.stream;
-        try {
-          await videoRef.current.play();
-        } catch {
-          // Ignore autoplay interruption
-        }
-        setCameraActive(true);
-      } else {
-        setCameraActive(false);
-        setStudioMode(true);
-      }
+    if (!bubblesTextActive) {
+      setSpeechBubbles([]);
+      return;
     }
+    const refresh = () => {
+      const anchors = sceneRef.current?.getCharacterScreenPositions() ?? [];
+      const mapped = anchors.slice(0, 4).map((a, idx) => {
+        const lines = SPEECH_BUBBLES[a.id] ?? SPEECH_BUBBLES.default;
+        const text = lines[(idx + Math.floor(Date.now() / 3500)) % lines.length];
+        return { x: a.x, y: a.y, text };
+      });
+      setSpeechBubbles(mapped);
+    };
+    refresh();
+    const id = window.setInterval(refresh, 450);
+    return () => window.clearInterval(id);
+  }, [bubblesTextActive, activeSquad]);
 
-    void initCam();
-
-    return () => {
-      cancelled = true;
-      stopCameraStream(streamRef.current);
+  const stopCamera = useCallback(() => {
+    if (streamRef.current) {
+      streamRef.current.getTracks().forEach((t) => t.stop());
       streamRef.current = null;
-    };
-  }, [facingMode, studioMode]);
-
-  // Clean up any active recorder on unmount
-  useEffect(() => {
-    return () => {
-      if (recorderRef.current) {
-        cancelAnimationFrame(recorderRef.current.rafId);
-        if (recorderRef.current.mediaRecorder.state !== 'inactive') {
-          recorderRef.current.mediaRecorder.stop();
-        }
-        recorderRef.current = null;
-      }
-    };
+    }
+    setCameraActive(false);
   }, []);
 
-  const handleToggleTab = (tab: Exclude<TrayTab, null>) => {
-    setOpenTab((prev) => (prev === tab ? null : tab));
+  const startCamera = useCallback(
+    async (mode: 'environment' | 'user') => {
+      if (!navigator.mediaDevices || !navigator.mediaDevices.getUserMedia) {
+        setCameraError('Camera unavailable here — using Studio Backdrop.');
+        setStudioMode(true);
+        return;
+      }
+      stopCamera();
+      try {
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: mode }, width: { ideal: 1280 }, height: { ideal: 720 } },
+          audio: false,
+        });
+        streamRef.current = stream;
+        if (videoRef.current) {
+          videoRef.current.srcObject = stream;
+          await videoRef.current.play().catch(() => {});
+        }
+        setCameraError(null);
+        setCameraActive(true);
+        setStudioMode(false);
+      } catch {
+        setCameraError('Camera permission denied — switched to Studio Backdrop.');
+        setStudioMode(true);
+      }
+    },
+    [stopCamera]
+  );
+
+  useEffect(() => {
+    return () => {
+      stopCamera();
+      if (recordRafRef.current) cancelAnimationFrame(recordRafRef.current);
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        recorderRef.current.stop();
+      }
+    };
+  }, [stopCamera]);
+
+  const handleStartLiveCamera = () => {
+    setShowWelcome(false);
+    void startCamera(facingMode);
   };
 
-  const handleSnapPhoto = async () => {
-    const viewportEl = viewportRef.current;
-    const webglCanvas = sceneRef.current?.getCanvas();
-    if (!viewportEl || !webglCanvas) return;
+  const handleToggleCharacter = (id: CharacterId) => {
+    setActiveSquad((prev) => {
+      if (prev.includes(id)) {
+        if (prev.length === 1) return prev;
+        return prev.filter((x) => x !== id);
+      }
+      return [...prev, id];
+    });
+  };
 
-    soundEngine.playShutter();
-    setFlashActive(true);
-    window.setTimeout(() => setFlashActive(false), 140);
+  const handleSelectAllCore = () => {
+    const core: CharacterId[] = ['sunny', 'mochi', 'bruno', 'nailong', 'you', 'cole'];
+    const bestieIds = besties.map((b) => b.id as CharacterId);
+    setActiveSquad([...core, ...bestieIds]);
+  };
 
-    try {
-      const dataUrl = await captureCompositePng({
+  const handleAddBestie = (b: BestieConfig) => {
+    const next = [b, ...besties].slice(0, 10);
+    setBesties(next);
+    saveBesties(next);
+    setActiveSquad((prev) => [...prev, b.id]);
+    showToast(`${b.name} joined the squad! 🌟`);
+  };
+
+  const handleDeleteBestie = (id: `bestie_${string}`) => {
+    const next = besties.filter((b) => b.id !== id);
+    setBesties(next);
+    saveBesties(next);
+    setActiveSquad((prev) => {
+      const filtered = prev.filter((c) => c !== id);
+      return filtered.length > 0 ? filtered : ['sunny'];
+    });
+  };
+
+  const captureSingleFrame = useCallback(
+    async (overridePolaroid?: boolean): Promise<string> => {
+      if (!sceneRef.current || !viewportRef.current) return '';
+      return captureCompositePng({
         video: videoRef.current,
-        webglCanvas,
-        viewportEl,
+        webglCanvas: sceneRef.current.getWebGLCanvas(),
+        viewportEl: viewportRef.current,
         filterId,
         mirrored: facingMode === 'user',
         studioMode,
         studioBackdrop,
-        polaroidFrame
+        polaroidFrame: overridePolaroid ?? polaroidFrame,
+        speechBubbles,
       });
-      const updated = saveSnap(dataUrl);
-      setSnaps(updated);
-      await saveOrShareDataUrl(dataUrl, `coles-petpeeve-${Date.now()}.png`);
-      showToast('Snap saved!');
-    } catch {
-      showToast('Could not capture photo');
+    },
+    [facingMode, filterId, polaroidFrame, speechBubbles, studioBackdrop, studioMode]
+  );
+
+  const handleSnapPhoto = async () => {
+    soundEngine.playShutter();
+    setFlashVisible(true);
+    window.setTimeout(() => setFlashVisible(false), 180);
+    const dataUrl = await captureSingleFrame();
+    if (dataUrl) {
+      setDoodleSource(dataUrl);
+    }
+  };
+
+  const handleStartFourCut = async () => {
+    if (fourCutStep) return;
+    const frames: string[] = [];
+    for (let shot = 1; shot <= 4; shot++) {
+      for (let count = 2; count >= 1; count--) {
+        setFourCutStep({ count, shot });
+        soundEngine.playCountdownBeep(false);
+        await new Promise((r) => window.setTimeout(r, 420));
+      }
+      setFourCutStep(null);
+      soundEngine.playShutter();
+      setFlashVisible(true);
+      window.setTimeout(() => setFlashVisible(false), 150);
+      sceneRef.current?.triggerAllPose();
+      const frame = await captureSingleFrame(false);
+      if (frame) frames.push(frame);
+      await new Promise((r) => window.setTimeout(r, 260));
+    }
+
+    if (frames.length > 0) {
+      const strip = await composeFourCutStrip(frames, isLandscape);
+      if (strip) {
+        setDoodleSource(strip);
+      }
     }
   };
 
   const handleToggleRecord = () => {
-    if (isRecording && recorderRef.current) {
-      cancelAnimationFrame(recorderRef.current.rafId);
-      recorderRef.current.mediaRecorder.stop();
+    if (isRecording) {
+      if (recorderRef.current && recorderRef.current.state !== 'inactive') {
+        recorderRef.current.stop();
+      }
       setIsRecording(false);
       return;
     }
 
-    const viewportEl = viewportRef.current;
-    const webglCanvas = sceneRef.current?.getCanvas();
-    if (!viewportEl || !webglCanvas || typeof MediaRecorder === 'undefined') {
-      showToast('Video recording unsupported on this browser');
+    if (typeof MediaRecorder === 'undefined' || !viewportRef.current || !sceneRef.current) {
+      showToast('Video recording not supported in this browser.');
       return;
     }
 
-    const rect = viewportEl.getBoundingClientRect();
+    const rect = viewportRef.current.getBoundingClientRect();
     const recCanvas = document.createElement('canvas');
-    recCanvas.width = Math.max(320, Math.round(rect.width));
-    recCanvas.height = Math.max(480, Math.round(rect.height));
-    const ctx = recCanvas.getContext('2d');
-    if (!ctx) return;
+    recCanvas.width = Math.max(360, Math.round(rect.width));
+    recCanvas.height = Math.max(360, Math.round(rect.height));
+    const recCtx = recCanvas.getContext('2d');
+    if (!recCtx) return;
 
-    const flt = FILTER_MAP[filterId];
+    const stream = recCanvas.captureStream(24);
     const chunks: BlobPart[] = [];
-    const stream = recCanvas.captureStream(30);
-    const preferredMimes = ['video/webm;codecs=vp9', 'video/webm', 'video/mp4'];
-    const supportedMime = preferredMimes.find((m) => MediaRecorder.isTypeSupported(m));
-    const mediaRecorder = supportedMime
-      ? new MediaRecorder(stream, { mimeType: supportedMime })
-      : new MediaRecorder(stream);
-
-    mediaRecorder.ondataavailable = (e) => {
-      if (e.data.size > 0) chunks.push(e.data);
+    const mime = MediaRecorder.isTypeSupported('video/webm;codecs=vp9')
+      ? 'video/webm;codecs=vp9'
+      : 'video/webm';
+    const recorder = new MediaRecorder(stream, { mimeType: mime });
+    recorder.ondataavailable = (ev) => {
+      if (ev.data.size > 0) chunks.push(ev.data);
     };
-    mediaRecorder.onstop = () => {
-      const mimeType = mediaRecorder.mimeType || supportedMime || 'video/webm';
-      const ext = mimeType.includes('mp4') ? 'mp4' : 'webm';
-      const blob = new Blob(chunks, { type: mimeType });
-      const url = URL.createObjectURL(blob);
-      const a = document.createElement('a');
-      a.href = url;
-      a.download = `coles-petpeeve-${Date.now()}.${ext}`;
-      document.body.appendChild(a);
-      a.click();
-      document.body.removeChild(a);
-      URL.revokeObjectURL(url);
-      recorderRef.current = null;
-      showToast('Video clip saved!');
+    recorder.onstop = () => {
+      cancelAnimationFrame(recordRafRef.current);
+      const blob = new Blob(chunks, { type: 'video/webm' });
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result === 'string') {
+          void saveOrShareDataUrl(reader.result, `coles-petpeeve-${Date.now()}.webm`);
+          showToast('Video clip saved!');
+        }
+      };
+      reader.readAsDataURL(blob);
     };
 
+    const filterCss = FILTER_MAP[filterId].cssFilter;
     const drawFrame = () => {
-      const w = recCanvas.width;
-      const h = recCanvas.height;
-      const hasVideo =
-        !studioMode &&
-        videoRef.current &&
-        videoRef.current.readyState >= 2 &&
-        videoRef.current.videoWidth > 0;
-
-      if (hasVideo && videoRef.current) {
-        drawVideoCover(ctx, videoRef.current, w, h, facingMode === 'user', flt.cssFilter);
+      if (!sceneRef.current) return;
+      if (!studioMode && videoRef.current && videoRef.current.readyState >= 2) {
+        drawVideoCover(
+          recCtx,
+          videoRef.current,
+          recCanvas.width,
+          recCanvas.height,
+          facingMode === 'user',
+          filterCss
+        );
       } else {
-        ctx.fillStyle = studioBackdrop === 'night' ? '#1e1b4b' : '#fef9c3';
-        ctx.fillRect(0, 0, w, h);
+        recCtx.fillStyle = studioBackdrop === 'night' ? '#1e1b4b' : '#fef3c7';
+        recCtx.fillRect(0, 0, recCanvas.width, recCanvas.height);
       }
-      ctx.drawImage(webglCanvas, 0, 0, w, h);
-
-      if (recorderRef.current) {
-        recorderRef.current.rafId = requestAnimationFrame(drawFrame);
-      }
+      recCtx.drawImage(sceneRef.current.getWebGLCanvas(), 0, 0, recCanvas.width, recCanvas.height);
+      recordRafRef.current = requestAnimationFrame(drawFrame);
     };
 
-    mediaRecorder.start(200);
+    recorderRef.current = recorder;
+    recorder.start(200);
     setIsRecording(true);
-    const rafId = requestAnimationFrame(drawFrame);
-    recorderRef.current = { mediaRecorder, rafId, chunks };
+    drawFrame();
   };
 
-  const handleStageClick = (e: React.MouseEvent<HTMLDivElement>) => {
-    if (justPinchedRef.current) return;
-    sceneRef.current?.handleTap(e.clientX, e.clientY);
-  };
-
-  const handleTouchStart = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length === 2) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      pinchStartRef.current = { dist: Math.hypot(dx, dy), scale: dogScale };
-      justPinchedRef.current = true;
-    }
-  };
-
-  const handleTouchMove = (e: React.TouchEvent<HTMLDivElement>) => {
-    if (e.touches.length === 2 && pinchStartRef.current) {
-      const dx = e.touches[0].clientX - e.touches[1].clientX;
-      const dy = e.touches[0].clientY - e.touches[1].clientY;
-      const dist = Math.hypot(dx, dy);
-      const ratio = dist / Math.max(20, pinchStartRef.current.dist);
-      const next = Math.min(1.8, Math.max(0.4, pinchStartRef.current.scale * ratio));
-      setDogScale(Number(next.toFixed(2)));
-    }
-  };
-
-  const handleTouchEnd = () => {
-    if (pinchStartRef.current) {
-      pinchStartRef.current = null;
-      window.setTimeout(() => {
-        justPinchedRef.current = false;
-      }, 250);
-    }
-  };
-
-  const activeFilter = FILTER_MAP[filterId];
+  const filterCss = FILTER_MAP[filterId].cssFilter;
 
   return (
-    <main className="relative w-full h-dvh bg-stone-950 flex items-center justify-center overflow-hidden">
+    <div className="relative w-screen h-[100dvh] bg-stone-950 flex items-center justify-center overflow-hidden select-none">
       <div
         ref={viewportRef}
-        className={`relative w-full h-full max-w-[460px] overflow-hidden flex flex-col justify-between ${
-          studioMode ? STUDIO_CLASSES[studioBackdrop] : 'bg-stone-950'
+        className={`relative w-full h-full overflow-hidden shadow-2xl flex flex-col justify-between transition-all ${
+          isLandscape ? 'max-w-none' : 'max-w-[460px]'
         }`}
+        style={{ background: studioMode || !cameraActive ? STUDIO_CSS[studioBackdrop] : '#0c0a09' }}
       >
-        {/* Live Camera Video Feed (hidden in Studio Mode) */}
+        {/* Background Live Camera Video */}
         <video
           ref={videoRef}
           playsInline
           muted
           autoPlay
-          style={{
-            filter: activeFilter.cssFilter,
-            transform: facingMode === 'user' ? 'scaleX(-1)' : undefined
-          }}
-          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-200 ${
-            studioMode || !cameraActive ? 'opacity-0 pointer-events-none' : 'opacity-100'
+          className={`absolute inset-0 w-full h-full object-cover transition-opacity duration-300 ${
+            !studioMode && cameraActive ? 'opacity-100' : 'opacity-0 pointer-events-none'
           }`}
+          style={{
+            transform: facingMode === 'user' ? 'scaleX(-1)' : 'none',
+            filter: filterCss === 'none' ? undefined : filterCss,
+          }}
         />
 
-        {/* Transparent Three.js WebGL Stage (only dogs, toys & soft shadow) */}
+        {/* Three.js Cel-Shaded Stage */}
         <div
-          ref={threeMountRef}
-          onClick={handleStageClick}
-          onTouchStart={handleTouchStart}
-          onTouchMove={handleTouchMove}
-          onTouchEnd={handleTouchEnd}
-          className="absolute inset-0 z-10 cursor-pointer"
+          ref={stageRef}
+          onPointerDown={(e) => {
+            if (laserActive) {
+              sceneRef.current?.moveLaserPointer(e.clientX, e.clientY);
+              return;
+            }
+            dragRef.current = {
+              active: true,
+              startX: e.clientX,
+              startY: e.clientY,
+              moved: false,
+            };
+          }}
+          onPointerMove={(e) => {
+            if (laserActive) {
+              sceneRef.current?.moveLaserPointer(e.clientX, e.clientY);
+              return;
+            }
+            if (!dragRef.current.active) return;
+            const dx = e.clientX - dragRef.current.startX;
+            const dy = e.clientY - dragRef.current.startY;
+            if (Math.hypot(dx, dy) > 8) {
+              dragRef.current.moved = true;
+              sceneRef.current?.nudgeWorld(dx, dy);
+              dragRef.current.startX = e.clientX;
+              dragRef.current.startY = e.clientY;
+            }
+          }}
+          onPointerUp={(e) => {
+            if (laserActive) return;
+            const wasMoved = dragRef.current.moved;
+            dragRef.current.active = false;
+            if (!wasMoved) {
+              sceneRef.current?.handleTap(e.clientX, e.clientY);
+            }
+          }}
+          style={{ transform: `translateY(${floorOffset}px)` }}
+          className="absolute inset-0 z-10 touch-none"
         />
 
-        {/* Floating Screen-Space Hearts, Sparkles & Tap Ripples */}
-        <ScreenFxLayer items={fxItems} />
+        <SpeechBubbleOverlay bubbles={speechBubbles} />
 
-        {/* Camera Shutter Flash */}
-        {flashActive && (
-          <div className="pointer-events-none absolute inset-0 z-30 bg-white/85 transition-opacity" />
-        )}
-
-        {/* Toast Notification */}
-        {toastMsg && (
-          <div className="pointer-events-none absolute top-20 left-1/2 -translate-x-1/2 z-30 rounded-full bg-stone-950/80 text-white text-xs font-bold px-3.5 py-1.5 border border-white/15 shadow-lg">
-            {toastMsg}
-          </div>
-        )}
-
-        {/* Top HUD Bar */}
         <CameraTopBar
-          squad={squad}
-          onSelectSquad={setSquad}
+          activeSquad={activeSquad}
+          besties={besties}
+          onToggleCharacter={handleToggleCharacter}
+          onSelectAll={handleSelectAllCore}
+          onOpenBestieCreator={() => setBestieModalOpen(true)}
           studioMode={studioMode}
-          onToggleStudio={() => setStudioMode((v) => !v)}
+          onToggleStudio={() => {
+            if (studioMode) {
+              void startCamera(facingMode);
+            } else {
+              stopCamera();
+              setStudioMode(true);
+            }
+          }}
           studioBackdrop={studioBackdrop}
           onCycleStudioBackdrop={() =>
-            setStudioBackdrop((b) =>
-              b === 'daylight' ? 'cafe' : b === 'cafe' ? 'night' : 'daylight'
-            )
+            setStudioBackdrop((b) => (b === 'daylight' ? 'cafe' : b === 'cafe' ? 'night' : 'daylight'))
           }
-          onFlipCamera={() =>
-            setFacingMode((m) => (m === 'environment' ? 'user' : 'environment'))
-          }
+          onFlipCamera={() => {
+            const next = facingMode === 'environment' ? 'user' : 'environment';
+            setFacingMode(next);
+            void startCamera(next);
+          }}
           muted={muted}
           onToggleMute={() => {
             const next = !muted;
@@ -418,65 +522,216 @@ export default function App() {
           }}
           lovePoints={lovePoints}
           cameraActive={cameraActive}
+          isLandscape={isLandscape}
         />
 
-        {/* Bottom Controls & Shutter */}
+        <UpdateBanner pwaState={pwaState} />
+
+        {/* Spotlight Spin Winner Banner */}
+        {spotlightResult && (
+          <div className="pointer-events-auto absolute top-24 left-1/2 -translate-x-1/2 z-30 w-[86%] max-w-xs rounded-2xl bg-amber-300 text-stone-950 border-2 border-stone-900 p-3 shadow-2xl text-center">
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-rose-600">
+              🎡 Spotlight Pick: {spotlightResult.name}
+            </p>
+            <p className="font-display text-sm font-bold mt-0.5">{spotlightResult.prompt.title}</p>
+            <p className="text-xs font-semibold text-stone-800 mt-0.5">{spotlightResult.prompt.dare}</p>
+            <button
+              type="button"
+              onClick={() => setSpotlightResult(null)}
+              className="mt-2 rounded-full bg-stone-900 text-white px-3 py-0.5 text-[11px] font-bold"
+            >
+              Done!
+            </button>
+          </div>
+        )}
+
+        {/* Match-the-Face Challenge Banner */}
+        {matchChallenge && (
+          <div className="pointer-events-auto absolute top-24 left-1/2 -translate-x-1/2 z-30 w-[86%] max-w-xs rounded-2xl bg-sky-100 text-stone-950 border-2 border-stone-900 p-3 shadow-2xl text-center">
+            <p className="text-[11px] font-extrabold uppercase tracking-wider text-sky-700">
+              😜 Match the Face!
+            </p>
+            <p className="font-display text-base font-bold mt-0.5">
+              {matchChallenge.emoji} {matchChallenge.label}
+            </p>
+            <p className="text-xs font-semibold text-stone-700">{matchChallenge.hint}</p>
+            <div className="mt-2 flex justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => {
+                  setMatchChallenge(null);
+                  void handleSnapPhoto();
+                }}
+                className="rounded-full bg-rose-500 text-white px-3 py-1 text-xs font-bold"
+              >
+                📸 Snap Together!
+              </button>
+              <button
+                type="button"
+                onClick={() => setMatchChallenge(null)}
+                className="rounded-full bg-stone-200 text-stone-800 px-3 py-1 text-xs font-bold"
+              >
+                Close
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* 4-Cut Countdown Overlay */}
+        {fourCutStep && (
+          <div className="pointer-events-none absolute inset-0 z-40 flex flex-col items-center justify-center bg-stone-950/30">
+            <div className="rounded-3xl bg-stone-950/80 px-6 py-4 text-center text-white border border-white/20">
+              <p className="text-xs font-bold text-rose-300">Shot {fourCutStep.shot} of 4</p>
+              <p className="font-display text-5xl font-bold">{fourCutStep.count}</p>
+            </div>
+          </div>
+        )}
+
+        {(toastMsg || cameraError) && (
+          <div className="pointer-events-none absolute top-20 left-1/2 -translate-x-1/2 z-30 rounded-full bg-stone-950/80 text-amber-200 px-3.5 py-1.5 text-xs font-bold border border-white/15 whitespace-nowrap shadow-lg">
+            {toastMsg || cameraError}
+          </div>
+        )}
+
+        {flashVisible && <div className="pointer-events-none absolute inset-0 z-40 bg-white/85" />}
+
         <ControlTray
+          isLandscape={isLandscape}
           openTab={openTab}
-          onToggleTab={handleToggleTab}
-          onTossBall={() => {
-            sceneRef.current?.tossToy('ball');
-            soundEngine.playWhistle();
-          }}
-          onTossTreat={() => {
-            sceneRef.current?.tossToy('treat');
-            soundEngine.playWhistle();
-          }}
+          onToggleTab={(tab) => setOpenTab((prev) => (prev === tab ? null : tab))}
+          onTossBall={() => sceneRef.current?.throwBall()}
+          onTossTreat={() => sceneRef.current?.tossTreat()}
           onWhistlePose={() => {
-            sceneRef.current?.whistlePose();
-            soundEngine.playWhistle();
+            sceneRef.current?.whistleRecall();
+            sceneRef.current?.triggerAllPose();
+          }}
+          laserActive={laserActive}
+          onToggleLaser={() => {
+            const next = !laserActive;
+            setLaserActive(next);
+            sceneRef.current?.setLaserActive(next);
+          }}
+          onBlowBubbles={() => sceneRef.current?.blowBubbles()}
+          onTriggerCoupleSkit={(skit: CoupleSkitId) => {
+            setActiveSquad((prev) => {
+              const next = new Set(prev);
+              next.add('you');
+              next.add('cole');
+              return [...next];
+            });
+            window.setTimeout(() => sceneRef.current?.triggerCoupleSkit(skit), 40);
+          }}
+          nailongExpr={nailongExpr}
+          onSelectNailongExpr={(expr) => {
+            setNailongExpr(expr);
+            setActiveSquad((prev) => (prev.includes('nailong') ? prev : [...prev, 'nailong']));
+            window.setTimeout(() => sceneRef.current?.setNailongExpression(expr), 40);
+          }}
+          onNailongAction={(action) => {
+            setActiveSquad((prev) => (prev.includes('nailong') ? prev : [...prev, 'nailong']));
+            window.setTimeout(() => sceneRef.current?.triggerNailongAction(action), 40);
+          }}
+          activeProp={activeProp}
+          onSelectProp={(prop) => {
+            setActiveProp(prop);
+            sceneRef.current?.spawnProp(prop);
+            if (prop === 'boba') {
+              showToast('Nailong spotted Boba Milk Tea!! 😍🧋');
+            }
+          }}
+          onStartFourCut={() => void handleStartFourCut()}
+          fourCutActive={Boolean(fourCutStep)}
+          onSpotlightSpin={() => {
+            sceneRef.current?.runSpotlightSpin((_id, name) => {
+              const prompt =
+                SPOTLIGHT_PROMPTS[Math.floor(Math.random() * SPOTLIGHT_PROMPTS.length)];
+              setSpotlightResult({ name, prompt });
+            });
+          }}
+          onMatchFaceChallenge={() => {
+            const pick =
+              MATCH_FACE_CHALLENGES[Math.floor(Math.random() * MATCH_FACE_CHALLENGES.length)];
+            setMatchChallenge(pick);
+            setNailongExpr(pick.id);
+            setActiveSquad((prev) => (prev.includes('nailong') ? prev : [...prev, 'nailong']));
+            window.setTimeout(() => sceneRef.current?.setNailongExpression(pick.id), 40);
+          }}
+          onToggleBubblesText={() => setBubblesTextActive((v) => !v)}
+          bubblesTextActive={bubblesTextActive}
+          weatherFx={weatherFx}
+          onSelectWeatherFx={(fx) => {
+            setWeatherFx(fx);
+            sceneRef.current?.setWeatherEffect(fx);
           }}
           accessory={accessory}
-          onSelectAccessory={setAccessory}
+          onSelectAccessory={(id) => {
+            setAccessory(id);
+            sceneRef.current?.setAccessory(id);
+          }}
           filterId={filterId}
-          onSelectFilter={setFilterId}
+          onSelectFilter={(id) => {
+            setFilterId(id);
+            sceneRef.current?.setFilter(id);
+          }}
           dogScale={dogScale}
-          onChangeDogScale={setDogScale}
+          onChangeDogScale={(val) => {
+            setDogScale(val);
+            sceneRef.current?.setWorldScale(val);
+          }}
           floorOffset={floorOffset}
           onChangeFloorOffset={setFloorOffset}
+          onResetWorld={() => {
+            setDogScale(1);
+            setFloorOffset(0);
+            sceneRef.current?.resetWorldTransform();
+          }}
           polaroidFrame={polaroidFrame}
           onTogglePolaroid={() => setPolaroidFrame((v) => !v)}
           onSnapPhoto={() => void handleSnapPhoto()}
           isRecording={isRecording}
           onToggleRecord={handleToggleRecord}
           snapCount={snaps.length}
-          latestSnapThumb={snaps[0]?.dataUrl || null}
+          latestSnapThumb={snaps[0]?.dataUrl ?? null}
           onOpenGallery={() => setGalleryOpen(true)}
         />
       </div>
+
+      <ScreenFxLayer events={fxEvents} />
+
+      {showWelcome && <WelcomeModal onStart={handleStartLiveCamera} />}
+
+      <BestieCreatorModal
+        open={bestieModalOpen}
+        besties={besties}
+        onClose={() => setBestieModalOpen(false)}
+        onAddBestie={handleAddBestie}
+        onDeleteBestie={handleDeleteBestie}
+      />
+
+      <DoodleEditorModal
+        imageSrc={doodleSource}
+        onCancel={() => {
+          if (doodleSource) {
+            setSnaps(saveSnap(doodleSource));
+            showToast('Saved to Snap Gallery!');
+          }
+          setDoodleSource(null);
+        }}
+        onSave={(edited) => {
+          setSnaps(saveSnap(edited));
+          setDoodleSource(null);
+          showToast('Saved doodle snap! ✏️💖');
+        }}
+      />
 
       {galleryOpen && (
         <GalleryModal
           snaps={snaps}
           onClose={() => setGalleryOpen(false)}
-          onDownload={(snap) => void saveOrShareDataUrl(snap.dataUrl, `${snap.id}.png`)}
           onDelete={(id) => setSnaps(deleteSnap(id))}
+          onDownload={(snap) => void saveOrShareDataUrl(snap.dataUrl, `coles-petpeeve-${snap.id}.png`)}
         />
       )}
-
-      {showWelcome && (
-        <WelcomeModal
-          onStart={() => {
-            try {
-              localStorage.setItem('coles_petpeeve_seen_welcome', '1');
-            } catch {
-              // Ignore storage errors
-            }
-            setShowWelcome(false);
-            soundEngine.playPetChime();
-          }}
-        />
-      )}
-    </main>
+    </div>
   );
 }

@@ -1,8 +1,9 @@
 import * as THREE from 'three';
-import type { DogBreedConfig } from '../data/dogs';
+import type { DogBreedConfig, NailongExpression } from '../data/dogs';
 import { createOutlinedToonMesh, INK_COLOR } from './toonShader';
 
-export interface ToonPuppyRig {
+export interface ToonCharacterRig {
+  kind: 'puppy' | 'dragon' | 'human';
   root: THREE.Group;
   bodyPivot: THREE.Group;
   headPivot: THREE.Group;
@@ -13,6 +14,8 @@ export interface ToonPuppyRig {
   legBL: THREE.Group;
   legBR: THREE.Group;
   tailPivot: THREE.Group;
+  armL?: THREE.Group;
+  armR?: THREE.Group;
   eyeL: THREE.Group;
   eyeR: THREE.Group;
   happyEyesGroup: THREE.Group;
@@ -21,12 +24,15 @@ export interface ToonPuppyRig {
   neckAttach: THREE.Group;
   mouthAttach: THREE.Group;
   hitProxy: THREE.Mesh;
+  setExpression?: (expr: Exclude<NailongExpression, 'auto'>) => void;
 }
+
+export type ToonPuppyRig = ToonCharacterRig;
 
 export function buildToonPuppy(
   breed: DogBreedConfig,
   gradientMap: THREE.DataTexture
-): ToonPuppyRig {
+): ToonCharacterRig {
   const root = new THREE.Group();
   const scaleWrap = new THREE.Group();
   scaleWrap.scale.setScalar(breed.scale);
@@ -324,6 +330,7 @@ export function buildToonPuppy(
   headPivot.add(mouthAttach);
 
   return {
+    kind: 'puppy',
     root,
     bodyPivot,
     headPivot,

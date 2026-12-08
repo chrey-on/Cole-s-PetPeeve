@@ -1,6 +1,6 @@
 import * as THREE from 'three';
-import type { DogBreedConfig } from '../data/dogs';
-import type { ToonPuppyRig } from './toonPuppyBuilder';
+import type { CharacterId, CoupleSkitId, NailongExpression } from '../data/dogs';
+import type { ToonCharacterRig } from './toonPuppyBuilder';
 import { attachBoneAccessory, type AccessoryId } from './accessories';
 
 export type DogBehaviorState =
@@ -13,11 +13,23 @@ export type DogBehaviorState =
   | 'retrieve'
   | 'munch'
   | 'happy'
-  | 'pose';
+  | 'pose'
+  | 'skit'
+  | 'dance'
+  | 'squish'
+  | 'wiggle'
+  | 'sneeze';
+
+export interface CharacterDescriptor {
+  id: CharacterId;
+  name: string;
+  kind: 'puppy' | 'dragon' | 'human';
+}
 
 export class DogController {
-  public readonly breed: DogBreedConfig;
-  public readonly rig: ToonPuppyRig;
+  public readonly id: CharacterId;
+  public readonly name: string;
+  public readonly rig: ToonCharacterRig;
   public readonly root: THREE.Group;
   public readonly hitProxy: THREE.Mesh;
   private accessoryGroup: THREE.Group | null = null;
@@ -30,7 +42,13 @@ export class DogController {
   public targetZ = 0;
   public stateTimer = 2.0;
   public petTimer = 0;
+  public homeX = 0;
+  public homeZ = 0;
 
+  private forcedExpression: NailongExpression = 'auto';
+  private activeSkit: CoupleSkitId | null = null;
+  private isDancing = false;
+  private isSpotlighted = false;
   private hopY = 0;
   private hopVy = 0;
   private elapsed = 0;
@@ -40,14 +58,16 @@ export class DogController {
   private earSpring = 0;
   private earVel = 0;
   private poseTiltDir = 1;
+  private squishPhase = 0;
 
   constructor(
-    breed: DogBreedConfig,
-    rig: ToonPuppyRig,
+    desc: CharacterDescriptor,
+    rig: ToonCharacterRig,
     gradientMap: THREE.DataTexture,
     clampTarget?: (x: number, z: number) => { x: number; z: number }
   ) {
-    this.breed = breed;
+    this.id = desc.id;
+    this.name = desc.name;
     this.rig = rig;
     this.root = rig.root;
     this.hitProxy = rig.hitProxy;
@@ -55,8 +75,8 @@ export class DogController {
     this.clampTarget =
       clampTarget ||
       ((x, z) => ({
-        x: THREE.MathUtils.clamp(x, -1.2, 1.2),
-        z: THREE.MathUtils.clamp(z, -2.6, 1.15)
+        x: THREE.MathUtils.clamp(x, -1.65, 1.65),
+        z: THREE.MathUtils.clamp(z, -2.5, 1.15),
       }));
   }
 
@@ -69,108 +89,166 @@ export class DogController {
     );
   }
 
-  public walkTo(x: number, z: number): void {
-    const p = this.clampTarget(x, z);
-    this.targetX = p.x;
-    this.targetZ = p.z;
-    this.state = 'walk';
-    this.stateTimer = 4.5;
+  public setForcedExpression(expr: NailongExpression): void {
+    this.forcedExpression = expr;
+    if (this.rig.setExpression && expr !== 'auto') {
+      this.rig.setExpression(expr);
+    } else if (this.rig.setExpression && expr === 'auto') {
+      this.rig.setExpression(this.id === 'cole' ? 'smug' : 'bleh');
+    }
   }
 
-  public chaseTo(x: number, z: number): void {
-    const p = this.clampTarget(x, z);
-    this.targetX = p.x;
-    this.targetZ = p.z;
-    this.state = 'chase';
-    this.stateTimer = 5.0;
+  public setDancing(dancing: boolean): void {
+    this.isDancing = dancing;
+    if (dancing && this.state !== 'chase' && this.state !== 'skit') {
+      this.state = 'dance';
+      this.stateTimer = 999;
+    } else if (!dancing && this.state === 'dance') {
+      this.state = 'idle';
+      this.stateTimer = 1.4;
+    }
   }
 
-  public escortTo(x: number, z: number): void {
-    const p = this.clampTarget(x, z);
-    this.targetX = p.x;
-    this.targetZ = p.z;
-    this.state = 'walk';
-    this.stateTimer = 4.0;
+  public setSpotlight(active: boolean): void {
+    this.isSpotlighted = active;
+    if (active) {
+      this.hopVy = Math.max(this.hopVy, 2.8);
+      this.state = 'happy';
+      this.stateTimer = 3.2;
+    }
   }
 
-  public startRetrieve(toyMesh: THREE.Object3D, dropX: number, dropZ: number): void {
-    this.clearMouthToy();
-    toyMesh.position.set(0, 0, 0);
-    toyMesh.rotation.set(0, 0, 0);
-    this.rig.mouthAttach.add(toyMesh);
-    this.heldMouthToy = toyMesh;
-
-    const p = this.clampTarget(dropX, dropZ);
-    this.targetX = p.x;
-    this.targetZ = p.z;
-    this.state = 'retrieve';
-    this.stateTimer = 5.0;
+  public attachMouthToy(obj: THREE.Object3D): void {
+    this.detachMouthToy();
+    this.heldMouthToy = obj;
+    obj.position.set(0, 0, 0);
+    obj.rotation.set(0, 0, 0);
+    this.rig.mouthAttach.add(obj);
   }
 
-  public releaseMouthToy(): THREE.Object3D | null {
+  public detachMouthToy(): THREE.Object3D | null {
     if (!this.heldMouthToy) return null;
-    const toy = this.heldMouthToy;
-    toy.removeFromParent();
+    const ref = this.heldMouthToy;
+    this.rig.mouthAttach.remove(ref);
     this.heldMouthToy = null;
-    return toy;
-  }
-
-  public clearMouthToy(): void {
-    if (!this.heldMouthToy) return;
-    this.heldMouthToy.removeFromParent();
-    this.heldMouthToy = null;
-  }
-
-  public startMunch(duration = 1.25): void {
-    this.state = 'munch';
-    this.stateTimer = duration;
+    return ref;
   }
 
   public triggerPet(): void {
-    this.petTimer = 2.0;
-    this.state = 'happy';
-    this.stateTimer = 2.1;
-    if (this.hopY === 0) {
-      this.hopVy = 1.8;
+    this.petTimer = 1.6;
+    this.hopVy = 2.6;
+    this.earVel += 11;
+    if (this.rig.kind === 'dragon') {
+      this.state = 'squish';
+      this.stateTimer = 1.1;
+      this.squishPhase = 0;
+    } else {
+      this.state = 'happy';
+      this.stateTimer = 1.8;
     }
   }
 
-  public triggerSympathyHappy(): void {
-    this.petTimer = 1.3;
-    this.state = 'happy';
-    this.stateTimer = 1.5;
-    if (this.hopY === 0) {
-      this.hopVy = 1.15;
+  public triggerSquish(): void {
+    this.petTimer = 1.2;
+    this.squishPhase = 0;
+    this.state = 'squish';
+    this.stateTimer = 1.25;
+  }
+
+  public triggerWiggle(): void {
+    this.state = 'wiggle';
+    this.stateTimer = 2.6;
+    this.hopVy = 1.8;
+  }
+
+  public triggerSneeze(): void {
+    this.state = 'sneeze';
+    this.stateTimer = 1.3;
+    this.hopVy = 2.0;
+  }
+
+  public triggerSkit(skit: CoupleSkitId, targetX: number, targetZ: number): void {
+    this.activeSkit = skit;
+    this.targetX = targetX;
+    this.targetZ = targetZ;
+    this.state = 'skit';
+    this.stateTimer = 4.2;
+    if (skit === 'jump_wave') {
+      this.hopVy = 3.1;
     }
   }
 
-  public triggerPose(slotX = 0, slotZ = 0.22, tiltDir = 1): void {
-    const p = this.clampTarget(slotX, slotZ);
-    this.targetX = p.x;
-    this.targetZ = p.z;
-    this.poseTiltDir = tiltDir;
+  public triggerWhistle(homeX: number, homeZ: number): void {
+    this.homeX = homeX;
+    this.homeZ = homeZ;
+    this.targetX = homeX;
+    this.targetZ = homeZ;
+    this.state = 'walk';
+    this.stateTimer = 2.2;
+    this.hopVy = 2.1;
+    this.earVel += 8;
+  }
+
+  public triggerPose(duration = 1.35): void {
     this.state = 'pose';
-    this.stateTimer = 4.4;
+    this.stateTimer = duration;
+    this.poseTiltDir = Math.random() > 0.5 ? 1 : -1;
+    this.hopVy = 1.8;
   }
 
-  public update(dt: number, cameraPos: THREE.Vector3): void {
-    this.elapsed += dt;
-    if (this.petTimer > 0) this.petTimer = Math.max(0, this.petTimer - dt);
+  public setHomeOffset(x: number, z: number): void {
+    this.homeX = x;
+    this.homeZ = z;
+    this.targetX = x;
+    this.targetZ = z;
+  }
 
-    // Blinking
-    this.blinkTimer -= dt;
-    if (this.blinkTimer <= 0) {
-      this.isBlinking = !this.isBlinking;
-      this.blinkTimer = this.isBlinking ? 0.12 : 2.2 + Math.random() * 2.4;
+  private pickNextRoamGoal(): void {
+    const roll = Math.random();
+    if (roll < 0.42) {
+      const clamped = this.clampTarget(
+        this.homeX + (Math.random() - 0.5) * 0.9,
+        this.homeZ + (Math.random() - 0.5) * 0.7
+      );
+      this.targetX = clamped.x;
+      this.targetZ = clamped.z;
+      this.state = 'roam';
+      this.stateTimer = 2.4 + Math.random() * 2.0;
+    } else if (roll < 0.72) {
+      this.state = 'sit';
+      this.stateTimer = 2.0 + Math.random() * 2.0;
+    } else {
+      this.state = 'idle';
+      this.stateTimer = 1.6 + Math.random() * 1.5;
     }
+  }
 
-    // Hop physics
-    if (this.hopY > 0 || this.hopVy !== 0) {
-      this.hopY += this.hopVy * dt;
-      this.hopVy -= 6.8 * dt;
-      if (this.hopY <= 0) {
-        this.hopY = 0;
-        this.hopVy = 0;
+  public update(dt: number, chaseTarget: THREE.Vector3 | null, treatPos: THREE.Vector3 | null): void {
+    this.elapsed += dt;
+    this.stateTimer = Math.max(0, this.stateTimer - dt);
+    this.petTimer = Math.max(0, this.petTimer - dt);
+
+    if (chaseTarget && this.state !== 'retrieve' && this.state !== 'munch' && this.state !== 'skit') {
+      this.state = 'chase';
+      this.targetX = chaseTarget.x;
+      this.targetZ = chaseTarget.z;
+    } else if (
+      treatPos &&
+      this.state !== 'chase' &&
+      this.state !== 'retrieve' &&
+      this.state !== 'munch' &&
+      this.state !== 'skit'
+    ) {
+      this.state = 'chase';
+      this.targetX = treatPos.x;
+      this.targetZ = treatPos.z;
+    } else if (this.stateTimer <= 0 && this.state !== 'retrieve') {
+      this.activeSkit = null;
+      if (this.isDancing) {
+        this.state = 'dance';
+        this.stateTimer = 999;
+      } else {
+        this.pickNextRoamGoal();
       }
     }
 
@@ -178,173 +256,177 @@ export class DogController {
     const dz = this.targetZ - this.root.position.z;
     const dist = Math.hypot(dx, dz);
 
-    const isMoving =
-      (this.state === 'walk' ||
-        this.state === 'roam' ||
-        this.state === 'chase' ||
-        this.state === 'retrieve' ||
-        (this.state === 'pose' && dist > 0.08)) &&
-      dist > 0.05;
+    let speed = 0;
+    if (this.state === 'chase') speed = 1.95;
+    else if (this.state === 'retrieve') speed = 1.45;
+    else if (this.state === 'walk') speed = 1.15;
+    else if (this.state === 'roam') speed = 0.72;
+    else if (this.state === 'skit') speed = 1.55;
 
-    if (isMoving) {
-      const speed =
-        this.state === 'chase' ? 1.45 : this.state === 'retrieve' ? 1.05 : 0.72;
+    const moving = speed > 0 && dist > 0.06;
+    if (moving) {
       const step = Math.min(dist, speed * dt);
-      const nextPos = this.clampTarget(
-        this.root.position.x + (dx / dist) * step,
-        this.root.position.z + (dz / dist) * step
-      );
-      this.root.position.x = nextPos.x;
-      this.root.position.z = nextPos.z;
-
+      this.root.position.x += (dx / dist) * step;
+      this.root.position.z += (dz / dist) * step;
       const desiredYaw = Math.atan2(dx, dz);
-      let diff = desiredYaw - this.root.rotation.y;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      this.root.rotation.y += diff * Math.min(1, dt * 9);
+      this.root.rotation.y = lerpAngle(this.root.rotation.y, desiredYaw, dt * 8.5);
+      this.walkCycle += dt * (this.state === 'chase' ? 14 : 9.5);
+    } else {
+      const faceYaw =
+        this.state === 'skit' && this.activeSkit === 'hug'
+          ? this.id === 'you'
+            ? 0.35
+            : -0.35
+          : 0;
+      this.root.rotation.y = lerpAngle(this.root.rotation.y, faceYaw, dt * 7);
+    }
 
-      this.walkCycle += dt * (this.state === 'chase' ? 15 : 11);
-    } else if (this.state === 'pose') {
-      const camYaw = Math.atan2(
-        cameraPos.x - this.root.position.x,
-        cameraPos.z - this.root.position.z
-      );
-      let diff = camYaw - this.root.rotation.y;
-      while (diff > Math.PI) diff -= Math.PI * 2;
-      while (diff < -Math.PI) diff += Math.PI * 2;
-      this.root.rotation.y += diff * Math.min(1, dt * 7);
-
-      this.stateTimer -= dt;
-      if (this.stateTimer <= 0) this.pickNextMood();
-    } else if (this.state === 'munch') {
-      this.stateTimer -= dt;
-      if (this.stateTimer <= 0) {
-        this.state = 'happy';
-        this.stateTimer = 1.4;
-        this.petTimer = 1.2;
-        this.hopVy = 1.35;
-      }
-    } else if (this.state !== 'retrieve') {
-      if (this.state === 'walk' || this.state === 'roam') {
-        this.state = 'sit';
-        this.stateTimer = 2.4 + Math.random() * 1.4;
-      } else {
-        this.stateTimer -= dt;
-        if (this.stateTimer <= 0 && this.state !== 'chase') {
-          this.pickNextMood();
-        }
+    if (this.hopY > 0 || this.hopVy !== 0) {
+      this.hopVy -= 11.5 * dt;
+      this.hopY += this.hopVy * dt;
+      if (this.hopY <= 0) {
+        this.hopY = 0;
+        this.hopVy = 0;
       }
     }
 
-    // Articulated chibi 3D animation
-    const isHappy = this.petTimer > 0 || this.state === 'happy';
-    const isSit = this.state === 'sit' || (this.state === 'pose' && !isMoving);
-    const isBow = this.state === 'bow' || this.state === 'munch';
-    const isMunch = this.state === 'munch';
-
-    const stride = isMoving ? Math.sin(this.walkCycle) * 0.55 : 0;
-    const bounce = isMoving ? Math.abs(Math.sin(this.walkCycle)) * 0.032 : 0;
-    this.root.position.y = this.hopY + bounce;
-
-    // Legs
-    const legSitFront = isSit ? -0.18 : 0;
-    const legSitBack = isSit ? -0.95 : 0;
-    this.rig.legFL.rotation.x = isMoving ? stride : legSitFront;
-    this.rig.legFR.rotation.x = isMoving ? -stride : legSitFront;
-    this.rig.legBL.rotation.x = isMoving ? -stride : legSitBack;
-    this.rig.legBR.rotation.x = isMoving ? stride : legSitBack;
-
-    // Body posture + subtle breathing
-    const breath = Math.sin(this.elapsed * 3.0) * 0.015;
-    const targetBodyPitch = isSit ? -0.26 : isBow ? 0.32 : 0;
-    const targetBodyY = isSit ? 0.21 : isBow ? 0.21 : 0.25;
-    this.rig.bodyPivot.rotation.x = THREE.MathUtils.lerp(
-      this.rig.bodyPivot.rotation.x,
-      targetBodyPitch,
-      Math.min(1, dt * 8)
-    );
-    this.rig.bodyPivot.position.y = THREE.MathUtils.lerp(
-      this.rig.bodyPivot.position.y,
-      targetBodyY + breath * 0.2,
-      Math.min(1, dt * 8)
-    );
-
-    // Head tilt & chew nod
-    const targetHeadTilt =
-      this.state === 'pose'
-        ? 0.24 * this.poseTiltDir
-        : isHappy
-          ? Math.sin(this.elapsed * 7) * 0.12
-          : 0;
-    const targetHeadPitch = isMunch
-      ? 0.42 + Math.sin(this.elapsed * 22) * 0.15
-      : isSit
-        ? 0.2
-        : isBow
-          ? 0.12
-          : 0;
-
-    this.rig.headPivot.rotation.z = THREE.MathUtils.lerp(
-      this.rig.headPivot.rotation.z,
-      targetHeadTilt,
-      Math.min(1, dt * 7)
-    );
-    this.rig.headPivot.rotation.x = THREE.MathUtils.lerp(
-      this.rig.headPivot.rotation.x,
-      targetHeadPitch,
-      Math.min(1, dt * (isMunch ? 18 : 7))
-    );
-
-    // Spring-physics ear bounce
-    const earForce = (isMoving ? Math.sin(this.walkCycle * 2) * 0.22 : 0) - this.hopVy * 0.12;
-    this.earVel += (earForce - this.earSpring) * 45 * dt;
-    this.earVel *= Math.exp(-8 * dt);
+    // Spring ears
+    const earForce = -this.earSpring * 95 - this.earVel * 11;
+    this.earVel += earForce * dt;
     this.earSpring += this.earVel * dt;
 
-    const baseEarZ = this.breed.earStyle === 'perky' ? -0.2 : 0.22;
-    const petRelax = isHappy ? 0.16 : 0;
-    this.rig.earL.rotation.z = baseEarZ + petRelax + this.earSpring;
-    this.rig.earR.rotation.z = -(baseEarZ + petRelax + this.earSpring);
-
-    // Tail wag
-    const wagSpeed =
-      isHappy || isBow || this.state === 'chase' || this.state === 'retrieve' ? 15 : 6.5;
-    const wagAmp = isHappy || isBow || this.state === 'retrieve' ? 0.55 : 0.24;
-    this.rig.tailPivot.rotation.z = Math.sin(this.elapsed * wagSpeed) * wagAmp;
-
-    // Eyes (happy ^ ^ when petted, blinking, or glossy normal)
-    this.rig.happyEyesGroup.visible = isHappy || isMunch;
-    this.rig.eyeL.visible = !(isHappy || isMunch);
-    this.rig.eyeR.visible = !(isHappy || isMunch);
-    const eyeScaleY = this.isBlinking ? 0.12 : 1.0;
-    this.rig.eyeL.scale.y = eyeScaleY;
-    this.rig.eyeR.scale.y = eyeScaleY;
-
-    // Happy panting tongue (hidden while carrying ball in mouth!)
-    this.rig.tongueGroup.visible =
-      this.state !== 'retrieve' && (isHappy || isSit || isBow || this.state === 'pose');
-    if (this.rig.tongueGroup.visible) {
-      this.rig.tongueGroup.position.y = -0.105 + Math.sin(this.elapsed * 12) * 0.008;
+    // Blink
+    this.blinkTimer -= dt;
+    if (this.blinkTimer <= 0) {
+      this.isBlinking = !this.isBlinking;
+      this.blinkTimer = this.isBlinking ? 0.11 : 2.3 + Math.random() * 2.5;
     }
-  }
 
-  private pickNextMood(): void {
-    const roll = Math.random();
-    if (roll < 0.45) {
-      const p = this.clampTarget((Math.random() - 0.5) * 1.4, -1.6 + Math.random() * 2.3);
-      this.targetX = p.x;
-      this.targetZ = p.z;
-      this.state = 'roam';
-      this.stateTimer = 4.2;
-    } else if (roll < 0.72) {
-      this.state = 'sit';
-      this.stateTimer = 2.4 + Math.random() * 1.4;
-    } else if (roll < 0.88) {
-      this.state = 'bow';
-      this.stateTimer = 1.9;
+    // Expressions
+    const isHappyExpr =
+      this.petTimer > 0 ||
+      this.state === 'happy' ||
+      this.state === 'pose' ||
+      this.state === 'dance' ||
+      this.isSpotlighted;
+
+    if (this.rig.setExpression) {
+      if (this.forcedExpression !== 'auto') {
+        this.rig.setExpression(this.forcedExpression);
+      } else if (this.state === 'sneeze') {
+        this.rig.setExpression('pout');
+      } else if (this.state === 'wiggle' || isHappyExpr) {
+        this.rig.setExpression(this.rig.kind === 'dragon' && this.state === 'wiggle' ? 'happy' : this.id === 'cole' ? 'smug' : 'happy');
+      } else if (this.state === 'skit' && (this.activeSkit === 'hug' || this.activeSkit === 'kiss')) {
+        this.rig.setExpression('hearts');
+      } else {
+        this.rig.setExpression(this.id === 'cole' ? 'smug' : 'bleh');
+      }
     } else {
-      this.state = 'idle';
-      this.stateTimer = 2.0;
+      const blinkScale = this.isBlinking ? 0.12 : 1;
+      this.rig.eyeL.visible = !isHappyExpr;
+      this.rig.eyeR.visible = !isHappyExpr;
+      this.rig.happyEyesGroup.visible = isHappyExpr;
+      this.rig.eyeL.scale.y = blinkScale;
+      this.rig.eyeR.scale.y = blinkScale;
+      this.rig.tongueGroup.visible =
+        this.state === 'happy' || this.state === 'chase' || this.state === 'pose' || this.petTimer > 0;
     }
+
+    // Base body transform
+    const baseBodyY = this.rig.kind === 'human' ? 0.34 : this.rig.kind === 'dragon' ? 0.28 : 0.25;
+    let bodyY = baseBodyY + this.hopY;
+    let bodyPitch = 0;
+    let bodyRoll = 0;
+    let scaleX = 1;
+    let scaleY = 1;
+    let scaleZ = 1;
+
+    if (this.state === 'squish') {
+      this.squishPhase += dt * 12;
+      const damp = Math.exp(-this.squishPhase * 0.22);
+      const wave = Math.sin(this.squishPhase) * damp;
+      scaleY = 1 - wave * 0.22;
+      scaleX = 1 + wave * 0.18;
+      scaleZ = 1 + wave * 0.18;
+    } else if (this.state === 'wiggle') {
+      bodyRoll = Math.sin(this.elapsed * 14) * 0.16;
+      bodyY += Math.abs(Math.sin(this.elapsed * 14)) * 0.04;
+    } else if (this.state === 'dance') {
+      bodyRoll = Math.sin(this.elapsed * 9) * 0.12;
+      bodyY += Math.abs(Math.sin(this.elapsed * 9)) * 0.055;
+    } else if (this.state === 'sneeze') {
+      if (this.stateTimer > 0.75) {
+        bodyPitch = -0.22; // inhale back
+      } else {
+        bodyPitch = 0.26; // achoo forward!
+      }
+    } else if (this.state === 'sit' && this.rig.kind === 'puppy') {
+      bodyY -= 0.045;
+      bodyPitch = -0.18;
+    } else if (this.state === 'munch') {
+      bodyPitch = 0.24 + Math.sin(this.elapsed * 20) * 0.09;
+    } else if (moving) {
+      bodyY += Math.abs(Math.sin(this.walkCycle)) * 0.032;
+    } else {
+      bodyY += Math.sin(this.elapsed * 2.8) * 0.01;
+    }
+
+    this.rig.bodyPivot.position.y = bodyY;
+    this.rig.bodyPivot.rotation.x = THREE.MathUtils.lerp(this.rig.bodyPivot.rotation.x, bodyPitch, dt * 10);
+    this.rig.bodyPivot.rotation.z = THREE.MathUtils.lerp(this.rig.bodyPivot.rotation.z, bodyRoll, dt * 12);
+    this.rig.bodyPivot.scale.set(
+      THREE.MathUtils.lerp(this.rig.bodyPivot.scale.x, scaleX, dt * 14),
+      THREE.MathUtils.lerp(this.rig.bodyPivot.scale.y, scaleY, dt * 14),
+      THREE.MathUtils.lerp(this.rig.bodyPivot.scale.z, scaleZ, dt * 14)
+    );
+
+    // Legs & Arms animation
+    const swing = moving ? Math.sin(this.walkCycle) * 0.55 : 0;
+    this.rig.legFL.rotation.x = swing;
+    this.rig.legBR.rotation.x = swing;
+    this.rig.legFR.rotation.x = -swing;
+    this.rig.legBL.rotation.x = -swing;
+
+    if (this.rig.armL && this.rig.armR) {
+      if (this.state === 'dance' || this.state === 'wiggle' || (this.state === 'skit' && this.activeSkit === 'jump_wave')) {
+        this.rig.armL.rotation.z = -0.65 + Math.sin(this.elapsed * 11) * 0.35;
+        this.rig.armR.rotation.z = 0.65 - Math.sin(this.elapsed * 11) * 0.35;
+      } else if (this.state === 'skit' && (this.activeSkit === 'hug' || this.activeSkit === 'hold_hands')) {
+        this.rig.armL.rotation.z = this.id === 'you' ? 0.1 : -0.7;
+        this.rig.armR.rotation.z = this.id === 'you' ? 0.7 : -0.1;
+      } else {
+        this.rig.armL.rotation.z = THREE.MathUtils.lerp(this.rig.armL.rotation.z, 0, dt * 8);
+        this.rig.armR.rotation.z = THREE.MathUtils.lerp(this.rig.armR.rotation.z, 0, dt * 8);
+        this.rig.armL.rotation.x = -swing * 0.7;
+        this.rig.armR.rotation.x = swing * 0.7;
+      }
+    }
+
+    // Head tilt & wag
+    const headRoll =
+      this.state === 'pose'
+        ? 0.24 * this.poseTiltDir
+        : this.state === 'skit' && this.activeSkit === 'tease'
+          ? Math.sin(this.elapsed * 8) * 0.18
+          : Math.sin(this.elapsed * 2.1) * 0.05;
+    this.rig.headPivot.rotation.z = THREE.MathUtils.lerp(this.rig.headPivot.rotation.z, headRoll, dt * 8);
+    this.rig.headPivot.rotation.x = THREE.MathUtils.lerp(
+      this.rig.headPivot.rotation.x,
+      this.state === 'munch' ? 0.25 : this.state === 'sneeze' && this.stateTimer > 0.75 ? -0.22 : 0,
+      dt * 10
+    );
+
+    const wagSpeed = this.petTimer > 0 || this.state === 'happy' || this.state === 'dance' ? 16 : 6;
+    this.rig.tailPivot.rotation.y = Math.sin(this.elapsed * wagSpeed) * 0.36;
+
+    this.rig.earL.rotation.z = 0.1 + this.earSpring * 0.04;
+    this.rig.earR.rotation.z = -0.1 - this.earSpring * 0.04;
   }
+}
+
+function lerpAngle(a: number, b: number, t: number): number {
+  let diff = ((b - a + Math.PI) % (Math.PI * 2)) - Math.PI;
+  if (diff < -Math.PI) diff += Math.PI * 2;
+  return a + diff * Math.min(1, t);
 }

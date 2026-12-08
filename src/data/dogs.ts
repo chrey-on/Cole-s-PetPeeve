@@ -1,5 +1,21 @@
 export type BreedId = 'sunny' | 'mochi' | 'bruno';
-export type SquadMode = BreedId | 'all';
+export type CoreCharacterId = BreedId | 'nailong' | 'you' | 'cole';
+export type CharacterId = CoreCharacterId | `bestie_${string}`;
+
+export type NailongExpression =
+  | 'auto'
+  | 'bleh'
+  | 'happy'
+  | 'pout'
+  | 'hearts'
+  | 'smug'
+  | 'starry'
+  | 'cry'
+  | 'sleepy';
+
+export type CoupleSkitId = 'hold_hands' | 'hug' | 'tease' | 'kiss' | 'jump_wave';
+export type PropItemId = 'boombox' | 'boba' | 'cake';
+export type WeatherEffectId = 'none' | 'hearts' | 'petals' | 'sparkles' | 'confetti';
 
 export interface DogBreedConfig {
   id: BreedId;
@@ -16,6 +32,15 @@ export interface DogBreedConfig {
   hasCollar: boolean;
 }
 
+export interface CharacterMeta {
+  id: CoreCharacterId;
+  name: string;
+  subtitle: string;
+  emoji: string;
+  accentColor: string;
+  kind: 'puppy' | 'dragon' | 'human';
+}
+
 export const DOG_BREEDS: Record<BreedId, DogBreedConfig> = {
   sunny: {
     id: 'sunny',
@@ -29,7 +54,7 @@ export const DOG_BREEDS: Record<BreedId, DogBreedConfig> = {
     earStyle: 'floppy',
     tailStyle: 'plume',
     hasFluffyRuff: false,
-    hasCollar: false
+    hasCollar: false,
   },
   mochi: {
     id: 'mochi',
@@ -43,7 +68,7 @@ export const DOG_BREEDS: Record<BreedId, DogBreedConfig> = {
     earStyle: 'perky',
     tailStyle: 'curled',
     hasFluffyRuff: true,
-    hasCollar: false
+    hasCollar: false,
   },
   bruno: {
     id: 'bruno',
@@ -57,12 +82,83 @@ export const DOG_BREEDS: Record<BreedId, DogBreedConfig> = {
     earStyle: 'floppy',
     tailStyle: 'stubby',
     hasFluffyRuff: false,
-    hasCollar: true
-  }
+    hasCollar: true,
+  },
 };
 
 export const BREED_LIST: DogBreedConfig[] = [
   DOG_BREEDS.sunny,
   DOG_BREEDS.mochi,
-  DOG_BREEDS.bruno
+  DOG_BREEDS.bruno,
+];
+
+export const CHARACTER_MAP: Record<CoreCharacterId, CharacterMeta> = {
+  sunny: {
+    id: 'sunny',
+    name: 'Sunny',
+    subtitle: 'Golden Pup',
+    emoji: '🐶',
+    accentColor: '#fbbf24',
+    kind: 'puppy',
+  },
+  mochi: {
+    id: 'mochi',
+    name: 'Mochi',
+    subtitle: 'Pom Fluff',
+    emoji: '🦊',
+    accentColor: '#fb923c',
+    kind: 'puppy',
+  },
+  bruno: {
+    id: 'bruno',
+    name: 'Bruno',
+    subtitle: 'Chunky Bully',
+    emoji: '🐾',
+    accentColor: '#64748b',
+    kind: 'puppy',
+  },
+  nailong: {
+    id: 'nailong',
+    name: 'Nailong',
+    subtitle: 'Milk Dragon',
+    emoji: '🦖',
+    accentColor: '#facc15',
+    kind: 'dragon',
+  },
+  you: {
+    id: 'you',
+    name: 'You',
+    subtitle: 'Track Jacket',
+    emoji: '🕶️',
+    accentColor: '#3f3f46',
+    kind: 'human',
+  },
+  cole: {
+    id: 'cole',
+    name: 'Cole',
+    subtitle: 'Rose Twin',
+    emoji: '🌸',
+    accentColor: '#fb7185',
+    kind: 'human',
+  },
+};
+
+export const CHARACTER_LIST: CharacterMeta[] = [
+  CHARACTER_MAP.sunny,
+  CHARACTER_MAP.mochi,
+  CHARACTER_MAP.bruno,
+  CHARACTER_MAP.nailong,
+  CHARACTER_MAP.you,
+  CHARACTER_MAP.cole,
+];
+
+export const NAILONG_EXPRESSIONS: { id: Exclude<NailongExpression, 'auto'>; label: string; emoji: string }[] = [
+  { id: 'bleh', label: 'Bleh', emoji: '😛' },
+  { id: 'happy', label: 'Happy', emoji: '😄' },
+  { id: 'pout', label: 'Pout', emoji: '😤' },
+  { id: 'hearts', label: 'Love', emoji: '😍' },
+  { id: 'smug', label: 'Smug', emoji: '😏' },
+  { id: 'starry', label: 'Starry', emoji: '🤩' },
+  { id: 'cry', label: 'Baby Cry', emoji: '😭' },
+  { id: 'sleepy', label: 'Sleepy', emoji: '😴' },
 ];

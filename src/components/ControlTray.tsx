@@ -8,19 +8,59 @@ import {
   Camera,
   Video,
   Square,
-  Frame
+  Frame,
+  Heart,
+  Smile,
+  Gift,
+  PartyPopper,
+  CloudSun,
 } from 'lucide-react';
 import { ACCESSORIES, type AccessoryId } from '../three/accessories';
 import { CAMERA_FILTERS, type FilterId } from '../data/filters';
+import {
+  NAILONG_EXPRESSIONS,
+  type CoupleSkitId,
+  type NailongExpression,
+  type PropItemId,
+  type WeatherEffectId,
+} from '../data/dogs';
 
-export type TrayTab = 'toys' | 'hats' | 'filters' | 'size' | null;
+export type TrayTab =
+  | 'toys'
+  | 'skits'
+  | 'moods'
+  | 'props'
+  | 'party'
+  | 'hats'
+  | 'fx'
+  | 'filters'
+  | 'size'
+  | null;
 
 interface ControlTrayProps {
+  isLandscape: boolean;
   openTab: TrayTab;
   onToggleTab: (tab: Exclude<TrayTab, null>) => void;
   onTossBall: () => void;
   onTossTreat: () => void;
   onWhistlePose: () => void;
+  laserActive: boolean;
+  onToggleLaser: () => void;
+  onBlowBubbles: () => void;
+  onTriggerCoupleSkit: (skit: CoupleSkitId) => void;
+  nailongExpr: NailongExpression;
+  onSelectNailongExpr: (expr: NailongExpression) => void;
+  onNailongAction: (action: 'squish' | 'wiggle' | 'sneeze') => void;
+  activeProp: PropItemId | null;
+  onSelectProp: (prop: PropItemId | null) => void;
+  onStartFourCut: () => void;
+  fourCutActive: boolean;
+  onSpotlightSpin: () => void;
+  onMatchFaceChallenge: () => void;
+  onToggleBubblesText: () => void;
+  bubblesTextActive: boolean;
+  weatherFx: WeatherEffectId;
+  onSelectWeatherFx: (fx: WeatherEffectId) => void;
   accessory: AccessoryId;
   onSelectAccessory: (id: AccessoryId) => void;
   filterId: FilterId;
@@ -29,6 +69,7 @@ interface ControlTrayProps {
   onChangeDogScale: (scale: number) => void;
   floorOffset: number;
   onChangeFloorOffset: (offset: number) => void;
+  onResetWorld: () => void;
   polaroidFrame: boolean;
   onTogglePolaroid: () => void;
   onSnapPhoto: () => void;
@@ -39,232 +80,534 @@ interface ControlTrayProps {
   onOpenGallery: () => void;
 }
 
-export const ControlTray: React.FC<ControlTrayProps> = ({
-  openTab,
-  onToggleTab,
-  onTossBall,
-  onTossTreat,
-  onWhistlePose,
-  accessory,
-  onSelectAccessory,
-  filterId,
-  onSelectFilter,
-  dogScale,
-  onChangeDogScale,
-  floorOffset,
-  onChangeFloorOffset,
-  polaroidFrame,
-  onTogglePolaroid,
-  onSnapPhoto,
-  isRecording,
-  onToggleRecord,
-  snapCount,
-  latestSnapThumb,
-  onOpenGallery
-}) => {
-  return (
-    <footer className="pointer-events-auto relative z-20 flex flex-col gap-2 px-2.5 pb-3 pt-1">
-      {/* Expandable Tool Drawer */}
-      {openTab && (
-        <div className="rounded-2xl bg-stone-950/75 backdrop-blur-lg border border-white/15 p-2.5 text-white shadow-xl">
-          {openTab === 'toys' && (
-            <div className="flex items-center justify-between gap-1.5">
-              <button
-                type="button"
-                onClick={onTossBall}
-                className="flex-1 rounded-xl bg-lime-300/95 text-stone-950 font-bold text-xs py-2 active:scale-95 transition cursor-pointer"
-              >
-                Toss Ball
-              </button>
-              <button
-                type="button"
-                onClick={onTossTreat}
-                className="flex-1 rounded-xl bg-amber-300/95 text-stone-950 font-bold text-xs py-2 active:scale-95 transition cursor-pointer"
-              >
-                Toss Treat
-              </button>
-              <button
-                type="button"
-                onClick={onWhistlePose}
-                className="flex-1 rounded-xl bg-rose-300/95 text-stone-950 font-bold text-xs py-2 active:scale-95 transition cursor-pointer"
-              >
-                Whistle Pose
-              </button>
-            </div>
-          )}
+const SKITS: { id: CoupleSkitId; label: string; emoji: string }[] = [
+  { id: 'hold_hands', label: 'Hold Hands', emoji: '🤝' },
+  { id: 'hug', label: 'Cozy Hug', emoji: '🫂' },
+  { id: 'tease', label: 'Tease', emoji: '😜' },
+  { id: 'kiss', label: 'Send Heart', emoji: '💕' },
+  { id: 'jump_wave', label: 'Jump Wave', emoji: '🙌' },
+];
 
-          {openTab === 'hats' && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {ACCESSORIES.map((acc) => {
-                const active = accessory === acc.id;
-                return (
-                  <button
-                    key={acc.id}
-                    type="button"
-                    onClick={() => onSelectAccessory(acc.id)}
-                    className={`shrink-0 rounded-full px-3 py-1.5 text-xs font-bold border transition cursor-pointer ${
-                      active
-                        ? 'bg-rose-400 text-stone-950 border-rose-200'
-                        : 'bg-white/10 text-white border-white/15'
-                    }`}
-                  >
-                    {acc.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+const WEATHER_OPTIONS: { id: WeatherEffectId; label: string; emoji: string }[] = [
+  { id: 'none', label: 'Clear', emoji: '☀️' },
+  { id: 'hearts', label: 'Hearts', emoji: '💖' },
+  { id: 'petals', label: 'Petals', emoji: '🌸' },
+  { id: 'sparkles', label: 'Sparkles', emoji: '✨' },
+  { id: 'confetti', label: 'Confetti', emoji: '🎉' },
+];
 
-          {openTab === 'filters' && (
-            <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
-              {CAMERA_FILTERS.map((flt) => {
-                const active = filterId === flt.id;
-                return (
-                  <button
-                    key={flt.id}
-                    type="button"
-                    onClick={() => onSelectFilter(flt.id)}
-                    className={`shrink-0 flex items-center gap-1.5 rounded-full px-2.5 py-1.5 text-xs font-bold border transition cursor-pointer ${
-                      active
-                        ? 'bg-amber-300 text-stone-950 border-amber-100'
-                        : 'bg-white/10 text-white border-white/15'
-                    }`}
-                  >
-                    <span
-                      className="w-3 h-3 rounded-full border border-black/25"
-                      style={{ backgroundColor: flt.swatch }}
-                    />
-                    {flt.label}
-                  </button>
-                );
-              })}
-            </div>
-          )}
+export const ControlTray: React.FC<ControlTrayProps> = (props) => {
+  const {
+    isLandscape,
+    openTab,
+    onToggleTab,
+    onTossBall,
+    onTossTreat,
+    onWhistlePose,
+    laserActive,
+    onToggleLaser,
+    onBlowBubbles,
+    onTriggerCoupleSkit,
+    nailongExpr,
+    onSelectNailongExpr,
+    onNailongAction,
+    activeProp,
+    onSelectProp,
+    onStartFourCut,
+    fourCutActive,
+    onSpotlightSpin,
+    onMatchFaceChallenge,
+    onToggleBubblesText,
+    bubblesTextActive,
+    weatherFx,
+    onSelectWeatherFx,
+    accessory,
+    onSelectAccessory,
+    filterId,
+    onSelectFilter,
+    dogScale,
+    onChangeDogScale,
+    floorOffset,
+    onChangeFloorOffset,
+    onResetWorld,
+    polaroidFrame,
+    onTogglePolaroid,
+    onSnapPhoto,
+    isRecording,
+    onToggleRecord,
+    snapCount,
+    latestSnapThumb,
+    onOpenGallery,
+  } = props;
 
-          {openTab === 'size' && (
-            <div className="space-y-2 text-xs">
-              <div className="flex items-center justify-between gap-3">
-                <span className="font-semibold text-stone-200 w-20">
-                  Size {dogScale.toFixed(1)}x
-                </span>
-                <input
-                  type="range"
-                  aria-label="Dog Size"
-                  min={0.4}
-                  max={1.8}
-                  step={0.05}
-                  value={dogScale}
-                  onChange={(e) => onChangeDogScale(parseFloat(e.target.value))}
-                  className="flex-1 accent-amber-300 cursor-pointer"
-                />
-              </div>
-              <div className="flex items-center justify-between gap-3">
-                <span className="font-semibold text-stone-200 w-20">
-                  Floor {floorOffset >= 0 ? `+${floorOffset.toFixed(2)}` : floorOffset.toFixed(2)}
-                </span>
-                <input
-                  type="range"
-                  aria-label="Floor Height"
-                  min={-0.55}
-                  max={0.45}
-                  step={0.05}
-                  value={floorOffset}
-                  onChange={(e) => onChangeFloorOffset(parseFloat(e.target.value))}
-                  className="flex-1 accent-rose-300 cursor-pointer"
-                />
-              </div>
-            </div>
+  const drawerContent = openTab && (
+    <div className="rounded-2xl bg-stone-950/78 backdrop-blur-md border border-white/15 px-3 py-2.5 text-white shadow-xl">
+      {openTab === 'toys' && (
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
+          <button
+            type="button"
+            onClick={onTossBall}
+            className="rounded-full bg-rose-500 text-white px-3 py-1.5 text-xs font-bold shadow hover:bg-rose-400 active:scale-95"
+          >
+            ⚽ Ball
+          </button>
+          <button
+            type="button"
+            onClick={onTossTreat}
+            className="rounded-full bg-amber-400 text-stone-950 px-3 py-1.5 text-xs font-bold shadow hover:bg-amber-300 active:scale-95"
+          >
+            🦴 Treat
+          </button>
+          <button
+            type="button"
+            onClick={onToggleLaser}
+            className={`rounded-full px-3 py-1.5 text-xs font-bold border ${
+              laserActive
+                ? 'bg-rose-500 text-white border-rose-300'
+                : 'bg-white/10 text-white border-white/15'
+            }`}
+          >
+            🔴 Laser
+          </button>
+          <button
+            type="button"
+            onClick={onBlowBubbles}
+            className="rounded-full bg-sky-500 text-white px-3 py-1.5 text-xs font-bold shadow hover:bg-sky-400 active:scale-95"
+          >
+            🫧 Bubbles
+          </button>
+          <button
+            type="button"
+            onClick={onWhistlePose}
+            className="rounded-full bg-white/15 text-white px-3 py-1.5 text-xs font-bold hover:bg-white/25 active:scale-95"
+          >
+            📸 Recall
+          </button>
+        </div>
+      )}
+
+      {openTab === 'skits' && (
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
+          {SKITS.map((s) => (
+            <button
+              key={s.id}
+              type="button"
+              onClick={() => onTriggerCoupleSkit(s.id)}
+              className="rounded-full bg-rose-500/85 hover:bg-rose-400 text-white px-3 py-1.5 text-xs font-bold active:scale-95"
+            >
+              {s.emoji} {s.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {openTab === 'moods' && (
+        <div className="space-y-2">
+          <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+            <button
+              type="button"
+              onClick={() => onSelectNailongExpr('auto')}
+              className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold border ${
+                nailongExpr === 'auto'
+                  ? 'bg-amber-400 text-stone-950 border-amber-300'
+                  : 'bg-white/10 text-white border-white/15'
+              }`}
+            >
+              ✨ Auto
+            </button>
+            {NAILONG_EXPRESSIONS.map((e) => (
+              <button
+                key={e.id}
+                type="button"
+                onClick={() => onSelectNailongExpr(e.id)}
+                className={`shrink-0 rounded-full px-2.5 py-1 text-[11px] font-bold border ${
+                  nailongExpr === e.id
+                    ? 'bg-amber-400 text-stone-950 border-amber-300'
+                    : 'bg-white/10 text-white border-white/15'
+                }`}
+              >
+                {e.emoji} {e.label}
+              </button>
+            ))}
+          </div>
+          <div className="flex items-center justify-center gap-1.5">
+            <button
+              type="button"
+              onClick={() => onNailongAction('squish')}
+              className="rounded-full bg-yellow-400 text-stone-950 px-3 py-1 text-xs font-bold"
+            >
+              💛 Belly Squish
+            </button>
+            <button
+              type="button"
+              onClick={() => onNailongAction('wiggle')}
+              className="rounded-full bg-orange-400 text-stone-950 px-3 py-1 text-xs font-bold"
+            >
+              💃 Wiggle
+            </button>
+            <button
+              type="button"
+              onClick={() => onNailongAction('sneeze')}
+              className="rounded-full bg-rose-500 text-white px-3 py-1 text-xs font-bold"
+            >
+              🔥 Fire Sneeze
+            </button>
+          </div>
+        </div>
+      )}
+
+      {openTab === 'props' && (
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
+          <button
+            type="button"
+            onClick={() => onSelectProp(activeProp === 'boombox' ? null : 'boombox')}
+            className={`rounded-full px-3 py-1.5 text-xs font-bold border ${
+              activeProp === 'boombox'
+                ? 'bg-amber-400 text-stone-950 border-amber-300'
+                : 'bg-white/10 text-white border-white/15'
+            }`}
+          >
+            📻 Boombox Dance
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectProp(activeProp === 'boba' ? null : 'boba')}
+            className={`rounded-full px-3 py-1.5 text-xs font-bold border ${
+              activeProp === 'boba'
+                ? 'bg-amber-400 text-stone-950 border-amber-300'
+                : 'bg-white/10 text-white border-white/15'
+            }`}
+          >
+            🧋 Boba Milk Tea
+          </button>
+          <button
+            type="button"
+            onClick={() => onSelectProp(activeProp === 'cake' ? null : 'cake')}
+            className={`rounded-full px-3 py-1.5 text-xs font-bold border ${
+              activeProp === 'cake'
+                ? 'bg-amber-400 text-stone-950 border-amber-300'
+                : 'bg-white/10 text-white border-white/15'
+            }`}
+          >
+            🎂 Birthday Cake
+          </button>
+          {activeProp && (
+            <button
+              type="button"
+              onClick={() => onSelectProp(null)}
+              className="rounded-full bg-white/15 text-white px-2.5 py-1.5 text-xs font-bold"
+            >
+              Clear
+            </button>
           )}
         </div>
       )}
 
-      {/* Tool Selector Pills */}
-      <div className="flex items-center justify-center gap-1.5">
-        {(
-          [
-            { id: 'toys', label: 'Toys', icon: Bone },
-            { id: 'hats', label: 'Hats', icon: Sparkles },
-            { id: 'filters', label: 'Filters', icon: Palette },
-            { id: 'size', label: 'Size', icon: SlidersHorizontal }
-          ] as const
-        ).map(({ id, label, icon: Icon }) => {
-          const active = openTab === id;
-          return (
+      {openTab === 'party' && (
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
+          <button
+            type="button"
+            disabled={fourCutActive}
+            onClick={onStartFourCut}
+            className="rounded-full bg-rose-500 text-white px-3 py-1.5 text-xs font-bold disabled:opacity-50"
+          >
+            🎞️ 4-Cut Strip
+          </button>
+          <button
+            type="button"
+            onClick={onSpotlightSpin}
+            className="rounded-full bg-amber-400 text-stone-950 px-3 py-1.5 text-xs font-bold"
+          >
+            🎡 Spotlight Spin
+          </button>
+          <button
+            type="button"
+            onClick={onMatchFaceChallenge}
+            className="rounded-full bg-sky-500 text-white px-3 py-1.5 text-xs font-bold"
+          >
+            😜 Match the Face!
+          </button>
+          <button
+            type="button"
+            onClick={onToggleBubblesText}
+            className={`rounded-full px-3 py-1.5 text-xs font-bold border ${
+              bubblesTextActive
+                ? 'bg-white text-stone-950 border-white'
+                : 'bg-white/10 text-white border-white/15'
+            }`}
+          >
+            💬 Speech Bubbles
+          </button>
+        </div>
+      )}
+
+      {openTab === 'hats' && (
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {ACCESSORIES.map((item) => (
             <button
-              key={id}
+              key={item.id}
               type="button"
-              onClick={() => onToggleTab(id)}
-              className={`flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] font-bold border transition cursor-pointer backdrop-blur-md ${
-                active
-                  ? 'bg-white text-stone-950 border-white'
-                  : 'bg-stone-950/55 text-white border-white/15'
+              onClick={() => onSelectAccessory(item.id)}
+              className={`shrink-0 rounded-full px-3 py-1 text-xs font-bold transition ${
+                accessory === item.id
+                  ? 'bg-amber-400 text-stone-950'
+                  : 'bg-white/10 text-white/90 hover:bg-white/20'
               }`}
             >
-              <Icon className="w-3.5 h-3.5" />
-              {label}
+              {item.label}
             </button>
-          );
-        })}
-      </div>
+          ))}
+        </div>
+      )}
 
-      {/* Bottom Shutter Dock */}
-      <div className="flex items-center justify-between px-2">
-        {/* Gallery Button */}
-        <button
-          type="button"
-          onClick={onOpenGallery}
-          aria-label="Open Keepsake Gallery"
-          className="relative w-11 h-11 rounded-xl bg-stone-950/65 backdrop-blur-md border border-white/25 overflow-hidden flex items-center justify-center active:scale-95 transition cursor-pointer"
+      {openTab === 'fx' && (
+        <div className="flex flex-wrap items-center justify-center gap-1.5">
+          {WEATHER_OPTIONS.map((w) => (
+            <button
+              key={w.id}
+              type="button"
+              onClick={() => onSelectWeatherFx(w.id)}
+              className={`rounded-full px-3 py-1 text-xs font-bold border ${
+                weatherFx === w.id
+                  ? 'bg-amber-400 text-stone-950 border-amber-300'
+                  : 'bg-white/10 text-white border-white/15'
+              }`}
+            >
+              {w.emoji} {w.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {openTab === 'filters' && (
+        <div className="flex items-center gap-1.5 overflow-x-auto no-scrollbar">
+          {CAMERA_FILTERS.map((f) => (
+            <button
+              key={f.id}
+              type="button"
+              onClick={() => onSelectFilter(f.id)}
+              className={`shrink-0 inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs font-bold transition ${
+                filterId === f.id
+                  ? 'bg-white text-stone-950'
+                  : 'bg-white/10 text-white/90 hover:bg-white/20'
+              }`}
+            >
+              <span
+                className="w-2.5 h-2.5 rounded-full border border-white/40"
+                style={{ backgroundColor: f.swatch }}
+              />
+              {f.label}
+            </button>
+          ))}
+        </div>
+      )}
+
+      {openTab === 'size' && (
+        <div className="flex flex-col gap-2 text-xs">
+          <div className="flex items-center gap-2.5">
+            <span className="w-14 font-bold text-stone-300">Size</span>
+            <input
+              type="range"
+              aria-label="Character size"
+              min={0.6}
+              max={1.7}
+              step={0.05}
+              value={dogScale}
+              onChange={(e) => onChangeDogScale(parseFloat(e.target.value))}
+              className="flex-1 accent-amber-400"
+            />
+            <span className="w-10 text-right font-mono">{dogScale.toFixed(2)}x</span>
+          </div>
+          <div className="flex items-center gap-2.5">
+            <span className="w-14 font-bold text-stone-300">Height</span>
+            <input
+              type="range"
+              aria-label="Floor height"
+              min={-25}
+              max={30}
+              step={1}
+              value={floorOffset}
+              onChange={(e) => onChangeFloorOffset(parseInt(e.target.value, 10))}
+              className="flex-1 accent-amber-400"
+            />
+            <button
+              type="button"
+              onClick={onResetWorld}
+              className="rounded-full bg-white/15 px-2.5 py-0.5 text-[11px] font-bold hover:bg-white/25"
+            >
+              Reset
+            </button>
+          </div>
+        </div>
+      )}
+    </div>
+  );
+
+  const tabItems: { id: Exclude<TrayTab, null>; label: string; icon: React.ReactNode }[] = [
+    { id: 'toys', label: 'Toys', icon: <Bone className="w-3.5 h-3.5" /> },
+    { id: 'skits', label: 'Couple', icon: <Heart className="w-3.5 h-3.5" /> },
+    { id: 'moods', label: 'Moods', icon: <Smile className="w-3.5 h-3.5" /> },
+    { id: 'props', label: 'Props', icon: <Gift className="w-3.5 h-3.5" /> },
+    { id: 'party', label: 'Party', icon: <PartyPopper className="w-3.5 h-3.5" /> },
+    { id: 'hats', label: 'Hats', icon: <Sparkles className="w-3.5 h-3.5" /> },
+    { id: 'fx', label: 'FX', icon: <CloudSun className="w-3.5 h-3.5" /> },
+    { id: 'filters', label: 'Filters', icon: <Palette className="w-3.5 h-3.5" /> },
+    { id: 'size', label: 'Size', icon: <SlidersHorizontal className="w-3.5 h-3.5" /> },
+  ];
+
+  const tabStrip = (
+    <div className="flex items-center gap-1 overflow-x-auto no-scrollbar rounded-full bg-stone-950/60 backdrop-blur-md p-1 border border-white/15 max-w-full">
+      {tabItems.map((t) => {
+        const active = openTab === t.id;
+        return (
+          <button
+            key={t.id}
+            type="button"
+            onClick={() => onToggleTab(t.id)}
+            className={`shrink-0 inline-flex items-center gap-1 rounded-full px-2.5 py-1.5 text-[11px] font-bold transition ${
+              active ? 'bg-amber-400 text-stone-950' : 'text-white/85 hover:bg-white/10'
+            }`}
+          >
+            {t.icon}
+            {t.label}
+          </button>
+        );
+      })}
+    </div>
+  );
+
+  if (isLandscape) {
+    return (
+      <>
+        {/* Bottom-left compact tab bar + drawer in Landscape */}
+        <footer className="pointer-events-auto relative z-20 flex flex-col items-start gap-2 pl-3 pb-2.5 pr-24">
+          {drawerContent && <div className="max-w-[72vw]">{drawerContent}</div>}
+          {tabStrip}
+        </footer>
+
+        {/* Right-side vertical thumb shutter rail in Landscape */}
+        <aside
+          data-testid="landscape-shutter-rail"
+          className="pointer-events-auto fixed right-2.5 top-1/2 -translate-y-1/2 z-30 flex flex-col items-center gap-3 rounded-3xl bg-stone-950/60 backdrop-blur-md px-2 py-3 border border-white/15"
         >
-          {latestSnapThumb ? (
-            <img src={latestSnapThumb} alt="Latest snap" className="w-full h-full object-cover" />
-          ) : (
-            <ImageIcon className="w-5 h-5 text-white/80" />
-          )}
-          {snapCount > 0 && (
-            <span className="absolute -top-0.5 -right-0.5 bg-rose-500 text-white text-[9px] font-bold px-1.5 rounded-full">
-              {snapCount}
-            </span>
-          )}
-        </button>
+          <button
+            type="button"
+            onClick={onOpenGallery}
+            aria-label="Open Snap Gallery"
+            className="relative w-10 h-10 rounded-xl bg-stone-900 border border-white/25 overflow-hidden flex items-center justify-center text-white"
+          >
+            {latestSnapThumb ? (
+              <img src={latestSnapThumb} alt="Latest snap" className="w-full h-full object-cover" />
+            ) : (
+              <ImageIcon className="w-4 h-4 text-stone-300" />
+            )}
+            {snapCount > 0 && (
+              <span className="absolute -top-1 -right-1 rounded-full bg-rose-500 text-[9px] font-bold px-1 text-white">
+                {snapCount}
+              </span>
+            )}
+          </button>
 
-        {/* Center Photo + Record Buttons */}
-        <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={onSnapPhoto}
-            aria-label="Snap Photo"
-            className="w-14 h-14 rounded-full bg-white p-1 shadow-lg ring-4 ring-white/30 active:scale-90 transition cursor-pointer flex items-center justify-center"
+            aria-label="Take photo"
+            className="w-14 h-14 rounded-full bg-white p-1 shadow-xl active:scale-90 transition flex items-center justify-center ring-4 ring-white/30"
           >
-            <span className="w-full h-full rounded-full border-2 border-stone-900 flex items-center justify-center text-stone-900">
+            <div className="w-full h-full rounded-full bg-rose-500 flex items-center justify-center text-white">
               <Camera className="w-6 h-6" />
-            </span>
+            </div>
           </button>
 
           <button
             type="button"
             onClick={onToggleRecord}
-            aria-label={isRecording ? 'Stop Recording' : 'Record Video Clip'}
-            className={`w-10 h-10 rounded-full border border-white/25 flex items-center justify-center active:scale-90 transition cursor-pointer backdrop-blur-md ${
-              isRecording ? 'bg-red-500 text-white animate-pulse' : 'bg-stone-950/65 text-white'
+            aria-label={isRecording ? 'Stop recording' : 'Record video'}
+            className={`w-10 h-10 rounded-full flex items-center justify-center border transition ${
+              isRecording
+                ? 'bg-rose-600 text-white border-rose-300 animate-pulse'
+                : 'bg-stone-900 text-white border-white/20'
             }`}
-            title={isRecording ? 'Stop Video' : 'Record Video Clip'}
+          >
+            {isRecording ? <Square className="w-4 h-4 fill-white" /> : <Video className="w-4 h-4" />}
+          </button>
+
+          <button
+            type="button"
+            onClick={onTogglePolaroid}
+            aria-label="Toggle Polaroid frame"
+            className={`w-10 h-10 rounded-xl flex items-center justify-center border transition ${
+              polaroidFrame
+                ? 'bg-amber-400 text-stone-950 border-amber-300'
+                : 'bg-stone-900 text-white/80 border-white/15'
+            }`}
+          >
+            <Frame className="w-4 h-4" />
+          </button>
+        </aside>
+      </>
+    );
+  }
+
+  return (
+    <footer className="pointer-events-auto relative z-20 flex flex-col gap-2 px-3 pb-3">
+      {drawerContent}
+      <div className="flex justify-center">{tabStrip}</div>
+
+      <div className="flex items-center justify-between px-3 pt-0.5">
+        <button
+          type="button"
+          onClick={onOpenGallery}
+          aria-label="Open Snap Gallery"
+          className="relative w-12 h-12 rounded-2xl bg-stone-950/65 backdrop-blur-md border border-white/25 overflow-hidden flex items-center justify-center text-white hover:scale-105 transition"
+        >
+          {latestSnapThumb ? (
+            <img src={latestSnapThumb} alt="Latest snap" className="w-full h-full object-cover" />
+          ) : (
+            <ImageIcon className="w-5 h-5 text-stone-300" />
+          )}
+          {snapCount > 0 && (
+            <span className="absolute -top-1 -right-1 rounded-full bg-rose-500 text-[10px] font-bold px-1.5 py-0.5 text-white shadow">
+              {snapCount}
+            </span>
+          )}
+        </button>
+
+        <div className="flex items-center gap-4">
+          <button
+            type="button"
+            onClick={onSnapPhoto}
+            aria-label="Take photo"
+            className="w-16 h-16 rounded-full bg-white p-1 shadow-xl active:scale-90 transition flex items-center justify-center ring-4 ring-white/30"
+          >
+            <div className="w-full h-full rounded-full bg-rose-500 flex items-center justify-center text-white">
+              <Camera className="w-6 h-6" />
+            </div>
+          </button>
+
+          <button
+            type="button"
+            onClick={onToggleRecord}
+            aria-label={isRecording ? 'Stop recording' : 'Record video'}
+            className={`w-11 h-11 rounded-full flex items-center justify-center border transition ${
+              isRecording
+                ? 'bg-rose-600 text-white border-rose-300 animate-pulse'
+                : 'bg-stone-950/65 text-white border-white/20 hover:bg-stone-900'
+            }`}
           >
             {isRecording ? <Square className="w-4 h-4 fill-white" /> : <Video className="w-4 h-4" />}
           </button>
         </div>
 
-        {/* Polaroid Frame Toggle */}
         <button
           type="button"
           onClick={onTogglePolaroid}
-          aria-label="Toggle Polaroid Frame"
-          className={`w-11 h-11 rounded-xl border flex flex-col items-center justify-center gap-0.5 active:scale-95 transition cursor-pointer backdrop-blur-md ${
+          aria-label="Toggle Polaroid frame"
+          className={`w-12 h-12 rounded-2xl flex flex-col items-center justify-center gap-0.5 border backdrop-blur-md transition ${
             polaroidFrame
-              ? 'bg-amber-300 text-stone-950 border-amber-100'
-              : 'bg-stone-950/65 text-white border-white/20'
+              ? 'bg-amber-400 text-stone-950 border-amber-300'
+              : 'bg-stone-950/65 text-white/80 border-white/15'
           }`}
-          title="Polaroid Frame"
         >
           <Frame className="w-4 h-4" />
           <span className="text-[9px] font-bold">Frame</span>

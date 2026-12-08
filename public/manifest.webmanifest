@@ -1,11 +1,11 @@
 {
   "name": "Cole's PetPeeve",
   "short_name": "PetPeeve",
-  "description": "Live camera AR with cute 3D puppies — Sunny, Mochi, and Bruno.",
+  "description": "Live camera AR with Sunny, Mochi, Bruno, Nailong, You & Cole, and your Barkada!",
   "start_url": "./",
   "scope": "./",
   "display": "standalone",
-  "orientation": "portrait",
+  "orientation": "any",
   "background_color": "#1c1917",
   "theme_color": "#fff7ed",
   "icons": [

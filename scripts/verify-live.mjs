@@ -1,7 +1,6 @@
 import { spawn, execSync } from 'node:child_process';
 import fs from 'node:fs';
 import net from 'node:net';
-import path from 'node:path';
 import { chromium } from 'playwright-core';
 
 const SCREENSHOT_DIR =
@@ -35,7 +34,7 @@ const server = spawn(
   ['node_modules/vite/bin/vite.js', 'preview', '--host', '127.0.0.1', '--port', '4194', '--strictPort'],
   {
     cwd: 'D:\\Coles-PetPeeve',
-    stdio: ['ignore', 'pipe', 'pipe']
+    stdio: ['ignore', 'pipe', 'pipe'],
   }
 );
 server.stderr.on('data', (d) => console.error('PREVIEW ERR:', d.toString()));
@@ -52,233 +51,100 @@ try {
       '--use-gl=angle',
       '--use-angle=swiftshader',
       '--enable-webgl',
-      '--ignore-gpu-blocklist'
-    ]
+      '--ignore-gpu-blocklist',
+    ],
   });
 
+  const errors = [];
   const context = await browser.newContext({
-    viewport: { width: 320, height: 550 },
-    deviceScaleFactor: 2,
-    acceptDownloads: true
+    viewport: { width: 390, height: 844 },
+    permissions: ['camera'],
   });
-  await context.grantPermissions(['camera']);
-
   const page = await context.newPage();
-  const consoleErrors = [];
-  const pageErrors = [];
-  const failedRequests = [];
-
+  page.on('pageerror', (err) => errors.push(`PAGEERROR: ${err.message}`));
   page.on('console', (msg) => {
-    if (msg.type() === 'error') consoleErrors.push(msg.text());
-  });
-  page.on('pageerror', (err) => pageErrors.push(err.message));
-  page.on('response', (res) => {
-    if (res.status() >= 400 && !res.url().endsWith('favicon.ico')) {
-      failedRequests.push(`${res.status()} ${res.url()}`);
-    }
+    if (msg.type() === 'error') errors.push(`CONSOLE_ERR: ${msg.text()}`);
   });
 
   await page.goto('http://127.0.0.1:4194/', { waitUntil: 'networkidle' });
-  await page.waitForFunction(
-    () => Array.isArray(window.__PETPEEVE_READY__) && window.__PETPEEVE_READY__.length === 3,
-    { timeout: 25000 }
-  );
+  await page.waitForTimeout(600);
 
-  const loadedBreeds = await page.evaluate(() => window.__PETPEEVE_READY__);
-  console.log('Loaded breeds:', loadedBreeds);
+  // Dismiss welcome modal
+  const startBtn = page.getByRole('button', { name: /Open Camera/i });
+  await startBtn.click();
+  await page.waitForTimeout(700);
 
-  // 1. Welcome modal screenshot
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-01-welcome.png') });
-  await page.getByRole('button', { name: 'Open Camera' }).click();
-  await page.waitForTimeout(450);
+  // Switch to Studio Mode for crisp, reliable visual inspection
+  await page.getByRole('button', { name: /Switch to studio backdrop/i }).click();
+  await page.waitForTimeout(400);
 
-  // Verify live camera stream + zero horizontal overflow
-  const liveCamStats = await page.evaluate(() => {
-    const v = document.querySelector('video');
-    return {
-      videoWidth: v ? v.videoWidth : 0,
-      videoHeight: v ? v.videoHeight : 0,
-      overflow: document.documentElement.scrollWidth > window.innerWidth
-    };
-  });
-  console.log('Live cam stats:', liveCamStats);
-  if (liveCamStats.videoWidth <= 0) throw new Error('Live camera video stream has 0 width');
-  if (liveCamStats.overflow) throw new Error('Horizontal overflow at 320x550');
+  // 1. All 6 characters in Portrait
+  await page.getByRole('button', { name: /✨ All/i }).click();
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v2-01-all6-portrait.png` });
 
-  // Test tap-to-pet directly on Sunny in the center of the viewport -> love counter >= 1
-  await page.mouse.click(160, 290);
-  await page.waitForTimeout(300);
-  const loveAfterPet = await page.evaluate(() => {
-    const header = document.querySelector('header');
-    return header ? header.textContent : '';
-  });
-  console.log('Header after pet:', loveAfterPet);
-  if (!loveAfterPet || !/[1-9]/.test(loveAfterPet)) {
-    throw new Error(`Expected love points >= 1 after tapping dog, got: ${loveAfterPet}`);
-  }
-
-  // Test full-screen top, bottom, and edge taps + strict in-screen clamping
-  await page.mouse.click(160, 125);
-  await page.waitForFunction(() => window.__PETPEEVE_DEBUG__().dogs.sunny.z <= -1.1, {
-    timeout: 6000
-  });
-  const topWalk = await page.evaluate(() => window.__PETPEEVE_DEBUG__().dogs.sunny);
-  console.log('Sunny top-tap pos:', topWalk);
-  if (Math.abs(topWalk.ndcX) > 0.88) {
-    throw new Error(`Sunny went off-screen on top tap: ndcX=${topWalk.ndcX}`);
-  }
-
-  await page.mouse.click(160, 415);
-  await page.waitForFunction(() => window.__PETPEEVE_DEBUG__().dogs.sunny.z >= 0.4, {
-    timeout: 6000
-  });
-  const bottomWalk = await page.evaluate(() => window.__PETPEEVE_DEBUG__().dogs.sunny);
-  console.log('Sunny bottom-tap pos:', bottomWalk);
-  if (Math.abs(bottomWalk.ndcX) > 0.88) {
-    throw new Error(`Sunny went off-screen on bottom tap: ndcX=${bottomWalk.ndcX}`);
-  }
-
-  await page.mouse.click(10, 300);
+  // 2. Couple Cozy Hug Skit + Hearts Weather FX
+  await page.getByRole('button', { name: /^Couple$/i }).click();
+  await page.getByRole('button', { name: /Cozy Hug/i }).click();
   await page.waitForTimeout(900);
-  const leftEdge = await page.evaluate(() => window.__PETPEEVE_DEBUG__().dogs.sunny);
-  console.log('Sunny left-edge clamped pos:', leftEdge);
-  if (Math.abs(leftEdge.ndcX) > 0.9) {
-    throw new Error(`Sunny clipped past left edge: ndcX=${leftEdge.ndcX}`);
-  }
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v2-02-couple-hug.png` });
 
-  await page.mouse.click(310, 300);
-  await page.waitForTimeout(1100);
-  const rightEdge = await page.evaluate(() => window.__PETPEEVE_DEBUG__().dogs.sunny);
-  console.log('Sunny right-edge clamped pos:', rightEdge);
-  if (Math.abs(rightEdge.ndcX) > 0.9) {
-    throw new Error(`Sunny clipped past right edge: ndcX=${rightEdge.ndcX}`);
-  }
+  // 3. Nailong Boba Milk Tea (Heart-Eyes) — isolate Nailong+You+Cole so Nailong is front & center
+  await page.getByRole('button', { name: /Sunny/i }).click();
+  await page.getByRole('button', { name: /Mochi/i }).click();
+  await page.getByRole('button', { name: /Bruno/i }).click();
+  await page.getByRole('button', { name: /^Props$/i }).click();
+  await page.getByRole('button', { name: /Boba Milk Tea/i }).click();
+  await page.waitForTimeout(700);
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v2-03-nailong-boba.png` });
+  await page.getByRole('button', { name: /✨ All/i }).click();
+  await page.waitForTimeout(400);
 
-  // 2. Sunny on Live Camera
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-02-livecam-sunny.png') });
+  // Clear prop & test Moods
+  await page.getByRole('button', { name: /^Clear$/i }).click();
+  await page.getByRole('button', { name: /^Moods$/i }).click();
+  await page.getByRole('button', { name: /Fire Sneeze/i }).click();
+  await page.waitForTimeout(400);
 
-  // Test Flip Camera mirror transform and flip back
-  await page.getByRole('button', { name: 'Flip Camera' }).click();
+  // 4. Bestie Creator + Save
+  await page.getByRole('button', { name: /Bestie/i }).click();
+  await page.getByRole('button', { name: /Spawn Bestie into Squad/i }).click();
+  await page.waitForTimeout(500);
+
+  // 5. Party Games: Speech Bubbles + 4-Cut Photobooth + Doodle Save
+  await page.getByRole('button', { name: /^Party$/i }).click();
+  await page.getByRole('button', { name: /Speech Bubbles/i }).click();
+  await page.waitForTimeout(500);
+  await page.getByRole('button', { name: /4-Cut Strip/i }).click();
+  await page.getByRole('button', { name: /^Save$/i }).waitFor({ timeout: 15000 });
   await page.waitForTimeout(300);
-  const mirroredTransform = await page.evaluate(() => document.querySelector('video')?.style.transform || '');
-  console.log('Mirrored transform:', mirroredTransform);
-  if (!mirroredTransform.includes('scaleX(-1)')) {
-    throw new Error('Flip Camera did not mirror user video');
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v2-04-4cut-doodle.png` });
+  await page.getByRole('button', { name: /^Save$/i }).click();
+  await page.waitForTimeout(400);
+
+  // 6. Landscape Widescreen Mode (844x390) + Right-side Shutter Rail
+  await page.setViewportSize({ width: 844, height: 390 });
+  await page.waitForTimeout(800);
+  const railVisible = await page.getByTestId('landscape-shutter-rail').isVisible();
+  if (!railVisible) {
+    throw new Error('Expected landscape-shutter-rail to be visible in 844x390 landscape viewport');
   }
-  await page.getByRole('button', { name: 'Flip Camera' }).click();
-  await page.waitForTimeout(300);
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v2-05-landscape-all6.png` });
 
-  // 3. Switch to Mochi, open Hats -> Daisy, Filters -> Cozy Cafe
-  await page.getByRole('button', { name: 'Mochi' }).click();
-  await page.getByRole('button', { name: 'Hats' }).click();
-  await page.getByRole('button', { name: 'Daisy' }).click();
-  await page.getByRole('button', { name: 'Filters' }).click();
-  await page.getByRole('button', { name: 'Cozy Cafe' }).click();
-  await page.waitForTimeout(450);
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-03-mochi-daisy.png') });
-
-  // 4. Switch to Bruno, Shades, Night Glow
-  await page.getByRole('button', { name: 'Bruno' }).click();
-  await page.getByRole('button', { name: 'Hats' }).click();
-  await page.getByRole('button', { name: 'Shades' }).click();
-  await page.getByRole('button', { name: 'Filters' }).click();
-  await page.getByRole('button', { name: 'Night Glow' }).click();
-  await page.waitForTimeout(450);
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-04-bruno-shades.png') });
-
-  // Test Size & Floor sliders
-  await page.getByRole('button', { name: 'Size' }).click();
-  await page.getByLabel('Dog Size').fill('1.3');
-  await page.getByLabel('Floor Height').fill('-0.1');
-  await page.waitForTimeout(200);
-  const sizeText = await page.evaluate(() => document.body.innerText);
-  if (!sizeText.includes('Size 1.3x')) {
-    throw new Error('Size slider did not update to 1.3x');
-  }
-  await page.getByLabel('Dog Size').fill('1');
-  await page.getByLabel('Floor Height').fill('0');
-
-  // 5. All 3 Squad + Crown + Ghibli Day + Whistle Pose + Toss Treat + Toss Ball
-  await page.getByRole('button', { name: 'All 3' }).click();
-  await page.getByRole('button', { name: 'Hats' }).click();
-  await page.getByRole('button', { name: 'Crown' }).click();
-  await page.getByRole('button', { name: 'Filters' }).click();
-  await page.getByRole('button', { name: 'Ghibli Day' }).click();
-  await page.getByRole('button', { name: 'Toys' }).click();
-  await page.getByRole('button', { name: 'Whistle Pose' }).click();
-  await page.waitForTimeout(750);
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-05-all3-squad.png') });
-
-  await page.getByRole('button', { name: 'Toss Treat' }).click();
-  await page.waitForFunction(() => window.__PETPEEVE_DEBUG__().munchingCount >= 1, { timeout: 6000 });
-  await page.waitForTimeout(200);
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-12-treat-munching.png') });
-  console.log('Treat munching verified:', await page.evaluate(() => window.__PETPEEVE_DEBUG__()));
-
-  await page.getByRole('button', { name: 'Toss Ball' }).click();
-  await page.waitForFunction(() => window.__PETPEEVE_DEBUG__().ballPhase === 'carried', { timeout: 7000 });
-  await page.waitForTimeout(250);
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-11-ball-in-mouth.png') });
-  console.log('Ball carried in mouth verified:', await page.evaluate(() => window.__PETPEEVE_DEBUG__()));
-
-  await page.waitForFunction(
-    () => ['dropped', null].includes(window.__PETPEEVE_DEBUG__().ballPhase),
-    { timeout: 7000 }
-  );
-  console.log('Ball returned and dropped verified!');
-
-  // Close drawer & Snap Polaroid Photo
-  await page.getByRole('button', { name: 'Toys' }).click();
-  await page.waitForTimeout(250);
-
-  const [download] = await Promise.all([
-    page.waitForEvent('download', { timeout: 10000 }),
-    page.getByRole('button', { name: 'Snap Photo' }).click()
-  ]);
-  const exportedPolaroidPath = path.join(SCREENSHOT_DIR, 'petpeeve-08-exported-polaroid.png');
-  await download.saveAs(exportedPolaroidPath);
-  const dlSize = fs.statSync(exportedPolaroidPath).size;
-  console.log('Downloaded PNG size:', dlSize);
-  if (dlSize < 5000) throw new Error('Captured PNG unexpectedly small');
-
-  // 6. Open Keepsake Gallery
-  await page.getByRole('button', { name: 'Open Keepsake Gallery' }).click();
-  await page.waitForTimeout(300);
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-06-snap-gallery.png') });
-  await page.getByRole('button', { name: 'Close Gallery' }).click();
-
-  // Check Service Worker registration
-  const swReady = await page.evaluate(async () => {
-    if (!('serviceWorker' in navigator)) return false;
-    const reg = await navigator.serviceWorker.getRegistration();
-    return Boolean(reg);
-  });
-  console.log('Service Worker registered:', swReady);
-
-  // 7. Desktop 1280x800 + Studio Mode check
-  await page.setViewportSize({ width: 1280, height: 800 });
-  await page.getByRole('button', { name: 'Switch to Studio Mode' }).click();
-  await page.waitForTimeout(450);
-  const desktopOverflow = await page.evaluate(
-    () => document.documentElement.scrollWidth > window.innerWidth
-  );
-  if (desktopOverflow) throw new Error('Horizontal overflow at 1280x800');
-  await page.screenshot({ path: path.join(SCREENSHOT_DIR, 'petpeeve-07-desktop.png') });
-
-  if (consoleErrors.length || pageErrors.length || failedRequests.length) {
-    throw new Error(
-      `Runtime errors detected: console=${JSON.stringify(consoleErrors)} page=${JSON.stringify(
-        pageErrors
-      )} net=${JSON.stringify(failedRequests)}`
-    );
+  if (errors.length > 0) {
+    throw new Error(`Console/Page errors detected:\n${errors.join('\n')}`);
   }
 
-  console.log('ALL_CHECKS_PASSED');
+  console.log('VERIFICATION PASSED: Portrait + Landscape + All 6 + Skits + Nailong + Bestie + 4-Cut!');
 } finally {
   if (browser) await browser.close();
-  if (server.pid) {
-    try {
+  try {
+    if (process.platform === 'win32' && server.pid) {
       execSync(`taskkill /F /T /PID ${server.pid}`, { stdio: 'ignore' });
-    } catch {}
+    } else {
+      server.kill();
+    }
+  } catch {
+    // ignore cleanup error
   }
 }

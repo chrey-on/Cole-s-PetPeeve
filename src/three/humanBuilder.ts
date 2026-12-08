@@ -1,0 +1,457 @@
+import * as THREE from 'three';
+import type { BestieConfig } from '../data/besties';
+import type { NailongExpression } from '../data/dogs';
+import type { ToonCharacterRig } from './toonPuppyBuilder';
+import { createOutlinedToonMesh, INK_COLOR } from './toonShader';
+
+export type HumanPreset = 'you' | 'cole' | BestieConfig;
+
+function buildSleekGlasses(frameColor: string): THREE.Group {
+  const group = new THREE.Group();
+  const frameMat = new THREE.MeshBasicMaterial({ color: frameColor });
+  const lensMat = new THREE.MeshBasicMaterial({
+    color: '#e2e8f0',
+    transparent: true,
+    opacity: 0.14,
+    depthWrite: false,
+  });
+
+  [-1, 1].forEach((side) => {
+    const lx = side * 0.082;
+    const top = new THREE.Mesh(new THREE.BoxGeometry(0.102, 0.009, 0.01), frameMat);
+    top.position.set(lx, 0.039, 0);
+    const bot = new THREE.Mesh(new THREE.BoxGeometry(0.098, 0.008, 0.01), frameMat);
+    bot.position.set(lx, -0.037, 0);
+    const left = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.078, 0.01), frameMat);
+    left.position.set(lx - 0.047, 0.001, 0);
+    const right = new THREE.Mesh(new THREE.BoxGeometry(0.009, 0.078, 0.01), frameMat);
+    right.position.set(lx + 0.047, 0.001, 0);
+    const lens = new THREE.Mesh(new THREE.PlaneGeometry(0.086, 0.068), lensMat);
+    lens.position.set(lx, 0.001, -0.002);
+    group.add(top, bot, left, right, lens);
+  });
+
+  const bridge = new THREE.Mesh(new THREE.BoxGeometry(0.056, 0.008, 0.01), frameMat);
+  bridge.position.set(0, 0.02, 0);
+  group.add(bridge);
+
+  return group;
+}
+
+export function buildHumanCharacter(
+  preset: HumanPreset,
+  gradientMap: THREE.DataTexture
+): ToonCharacterRig {
+  const isYou = preset === 'you';
+  const isCole = preset === 'cole';
+  const cfg: BestieConfig =
+    typeof preset === 'object'
+      ? preset
+      : isYou
+        ? {
+            id: 'bestie_you',
+            name: 'You',
+            skinTone: '#f3c69f',
+            hairStyle: 'fluffy',
+            hairColor: '#26242b',
+            hasGlasses: true,
+            glassesColor: '#94a3b8',
+            outfitStyle: 'track',
+            outfitColor: '#27272a',
+            accentColor: '#27272a',
+          }
+        : {
+            id: 'bestie_cole',
+            name: 'Cole',
+            skinTone: '#fde2c4',
+            hairStyle: 'long',
+            hairColor: '#855236',
+            hasGlasses: true,
+            glassesColor: '#27272a',
+            outfitStyle: 'track',
+            outfitColor: '#fb7185',
+            accentColor: '#fb7185',
+          };
+
+  const root = new THREE.Group();
+  const hitProxy = new THREE.Mesh(
+    new THREE.SphereGeometry(0.36, 10, 8),
+    new THREE.MeshBasicMaterial({ visible: false })
+  );
+  hitProxy.position.set(0, 0.45, 0.04);
+  root.add(hitProxy);
+
+  const bodyPivot = new THREE.Group();
+  bodyPivot.position.set(0, 0.34, 0);
+  root.add(bodyPivot);
+
+  // Torso (Jacket / Hoodie / Tee / Dress)
+  const torsoGeo =
+    cfg.outfitStyle === 'dress'
+      ? new THREE.CylinderGeometry(0.11, 0.21, 0.36, 16)
+      : new THREE.CapsuleGeometry(0.145, 0.14, 10, 16);
+  const torso = createOutlinedToonMesh(torsoGeo, cfg.outfitColor, gradientMap, 1.07);
+  torso.scale.set(1.05, 1.0, 0.85);
+  bodyPivot.add(torso);
+
+  // Track jacket zipper & collar accent
+  if (cfg.outfitStyle === 'track') {
+    const stripe = new THREE.Mesh(
+      new THREE.BoxGeometry(0.022, 0.26, 0.02),
+      new THREE.MeshBasicMaterial({ color: '#ffffff' })
+    );
+    stripe.position.set(0, 0.01, 0.122);
+    bodyPivot.add(stripe);
+
+    const collar = createOutlinedToonMesh(
+      new THREE.TorusGeometry(0.088, 0.022, 8, 16),
+      cfg.outfitColor,
+      gradientMap,
+      1.07,
+      false
+    );
+    collar.rotation.x = Math.PI / 2;
+    collar.position.set(0, 0.17, 0);
+    bodyPivot.add(collar);
+  } else if (cfg.outfitStyle === 'hoodie') {
+    const pocket = createOutlinedToonMesh(
+      new THREE.BoxGeometry(0.15, 0.075, 0.03),
+      cfg.outfitColor,
+      gradientMap,
+      1.06,
+      false
+    );
+    pocket.position.set(0, -0.06, 0.12);
+    bodyPivot.add(pocket);
+  }
+
+  // Legs + White Sneakers
+  const legBL = new THREE.Group();
+  legBL.position.set(-0.075, -0.18, 0);
+  const legBR = new THREE.Group();
+  legBR.position.set(0.075, -0.18, 0);
+
+  const pantsColor = cfg.outfitStyle === 'dress' ? cfg.skinTone : '#1e293b';
+  [legBL, legBR].forEach((legPivot) => {
+    const pant = createOutlinedToonMesh(
+      new THREE.CapsuleGeometry(0.048, 0.1, 8, 12),
+      pantsColor,
+      gradientMap,
+      1.07
+    );
+    pant.position.set(0, -0.05, 0);
+    legPivot.add(pant);
+
+    const shoe = createOutlinedToonMesh(
+      new THREE.BoxGeometry(0.095, 0.055, 0.145),
+      '#f8fafc',
+      gradientMap,
+      1.07
+    );
+    shoe.position.set(0, -0.135, 0.022);
+    legPivot.add(shoe);
+  });
+  bodyPivot.add(legBL, legBR);
+
+  const legFL = new THREE.Group();
+  const legFR = new THREE.Group();
+
+  // Arms (with 3-stripe white details for track jacket)
+  const armL = new THREE.Group();
+  armL.position.set(-0.175, 0.11, 0);
+  const armR = new THREE.Group();
+  armR.position.set(0.175, 0.11, 0);
+
+  [
+    { pivot: armL, side: -1 },
+    { pivot: armR, side: 1 },
+  ].forEach(({ pivot, side }) => {
+    const sleeve = createOutlinedToonMesh(
+      new THREE.CapsuleGeometry(0.044, 0.14, 8, 12),
+      cfg.outfitStyle === 'tee' ? cfg.skinTone : cfg.outfitColor,
+      gradientMap,
+      1.07
+    );
+    sleeve.position.set(side * 0.015, -0.075, 0);
+    sleeve.rotation.z = side * -0.18;
+    pivot.add(sleeve);
+
+    if (cfg.outfitStyle === 'track') {
+      const strip = new THREE.Mesh(
+        new THREE.BoxGeometry(0.014, 0.14, 0.095),
+        new THREE.MeshBasicMaterial({ color: '#ffffff' })
+      );
+      strip.position.set(side * 0.042, -0.075, 0);
+      strip.rotation.z = side * -0.18;
+      pivot.add(strip);
+    }
+
+    const hand = createOutlinedToonMesh(
+      new THREE.SphereGeometry(0.042, 12, 10),
+      cfg.skinTone,
+      gradientMap,
+      1.07,
+      false
+    );
+    hand.position.set(side * 0.032, -0.175, 0);
+    pivot.add(hand);
+  });
+  bodyPivot.add(armL, armR);
+
+  // Dummy tail pivot
+  const tailPivot = new THREE.Group();
+  bodyPivot.add(tailPivot);
+
+  // Head
+  const headPivot = new THREE.Group();
+  headPivot.position.set(0, 0.34, 0);
+  bodyPivot.add(headPivot);
+
+  const head = createOutlinedToonMesh(
+    new THREE.SphereGeometry(0.205, 24, 18),
+    cfg.skinTone,
+    gradientMap,
+    1.07
+  );
+  head.scale.set(1.03, 0.98, 0.96);
+  headPivot.add(head);
+
+  // Chibi ears
+  const earL = new THREE.Group();
+  earL.position.set(-0.205, -0.01, 0);
+  earL.add(createOutlinedToonMesh(new THREE.SphereGeometry(0.042, 10, 10), cfg.skinTone, gradientMap, 1.07, false));
+  headPivot.add(earL);
+
+  const earR = new THREE.Group();
+  earR.position.set(0.205, -0.01, 0);
+  earR.add(createOutlinedToonMesh(new THREE.SphereGeometry(0.042, 10, 10), cfg.skinTone, gradientMap, 1.07, false));
+  headPivot.add(earR);
+
+  // Hair cap + Style geometry (high hairline so eyes & glasses stay clear)
+  const hairCap = createOutlinedToonMesh(
+    new THREE.SphereGeometry(0.216, 22, 16, 0, Math.PI * 2, 0, Math.PI * 0.54),
+    cfg.hairColor,
+    gradientMap,
+    1.05,
+    false
+  );
+  hairCap.position.set(0, 0.044, -0.015);
+  hairCap.rotation.x = -0.24;
+  headPivot.add(hairCap);
+
+  if (cfg.hairStyle === 'fluffy') {
+    for (let i = -2; i <= 2; i++) {
+      const tuft = createOutlinedToonMesh(
+        new THREE.SphereGeometry(0.045, 10, 8),
+        cfg.hairColor,
+        gradientMap,
+        1.06,
+        false
+      );
+      tuft.position.set(i * 0.048, 0.145 - Math.abs(i) * 0.008, 0.15 - Math.abs(i) * 0.015);
+      headPivot.add(tuft);
+    }
+  } else if (cfg.hairStyle === 'long') {
+    const backHair = createOutlinedToonMesh(
+      new THREE.CapsuleGeometry(0.175, 0.24, 8, 14),
+      cfg.hairColor,
+      gradientMap,
+      1.05
+    );
+    backHair.position.set(0, -0.09, -0.095);
+    backHair.scale.set(1.18, 1, 0.65);
+    headPivot.add(backHair);
+
+    [-1, 1].forEach((side) => {
+      const sideLock = createOutlinedToonMesh(
+        new THREE.CapsuleGeometry(0.052, 0.22, 8, 12),
+        cfg.hairColor,
+        gradientMap,
+        1.07,
+        false
+      );
+      sideLock.position.set(side * 0.185, -0.075, 0.02);
+      sideLock.rotation.z = side * 0.14;
+      headPivot.add(sideLock);
+    });
+  } else if (cfg.hairStyle === 'bob') {
+    const bobBack = createOutlinedToonMesh(
+      new THREE.SphereGeometry(0.212, 18, 14),
+      cfg.hairColor,
+      gradientMap,
+      1.05
+    );
+    bobBack.scale.set(1.04, 1.0, 0.68);
+    bobBack.position.set(0, -0.04, -0.085);
+    headPivot.add(bobBack);
+  } else if (cfg.hairStyle === 'bun') {
+    const bun = createOutlinedToonMesh(
+      new THREE.SphereGeometry(0.095, 14, 12),
+      cfg.hairColor,
+      gradientMap,
+      1.07
+    );
+    bun.position.set(0, 0.25, -0.04);
+    headPivot.add(bun);
+  }
+
+  // Eyes (cute toon ovals + catchlights centered inside hollow glasses)
+  const buildHumanEye = (side: -1 | 1): THREE.Group => {
+    const g = new THREE.Group();
+    g.position.set(side * 0.082, 0.018, 0.194);
+
+    const orb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.025, 12, 12),
+      new THREE.MeshBasicMaterial({ color: INK_COLOR })
+    );
+    orb.scale.set(0.9, 1.2, 0.5);
+    g.add(orb);
+
+    const shine = new THREE.Mesh(
+      new THREE.CircleGeometry(0.007, 10),
+      new THREE.MeshBasicMaterial({ color: '#ffffff' })
+    );
+    shine.position.set(-0.006, 0.009, 0.015);
+    g.add(shine);
+    return g;
+  };
+
+  const eyeL = buildHumanEye(-1);
+  const eyeR = buildHumanEye(1);
+  headPivot.add(eyeL, eyeR);
+
+  const winkArc = new THREE.Mesh(
+    new THREE.TorusGeometry(0.025, 0.0065, 8, 14, Math.PI),
+    new THREE.MeshBasicMaterial({ color: INK_COLOR })
+  );
+  winkArc.position.set(-0.082, 0.018, 0.202);
+  winkArc.rotation.z = Math.PI;
+  winkArc.visible = false;
+  headPivot.add(winkArc);
+
+  const happyEyesGroup = new THREE.Group();
+  happyEyesGroup.visible = false;
+  [-1, 1].forEach((side) => {
+    const arc = new THREE.Mesh(
+      new THREE.TorusGeometry(0.026, 0.006, 8, 14, Math.PI),
+      new THREE.MeshBasicMaterial({ color: INK_COLOR })
+    );
+    arc.position.set(side * 0.082, 0.018, 0.202);
+    happyEyesGroup.add(arc);
+  });
+  headPivot.add(happyEyesGroup);
+
+  // Blush
+  const blushMat = new THREE.MeshBasicMaterial({ color: '#fb7185' });
+  [-1, 1].forEach((side) => {
+    const b = new THREE.Mesh(new THREE.CircleGeometry(0.028, 12), blushMat);
+    b.position.set(side * 0.11, -0.036, 0.175);
+    b.rotation.y = side * 0.35;
+    headPivot.add(b);
+  });
+
+  // Smile / Rosy Lips + Tongue
+  if (isCole) {
+    const lips = new THREE.Mesh(
+      new THREE.SphereGeometry(0.024, 10, 8),
+      new THREE.MeshBasicMaterial({ color: '#e11d48' })
+    );
+    lips.position.set(0, -0.06, 0.194);
+    lips.scale.set(1.38, 0.58, 0.5);
+    headPivot.add(lips);
+  } else {
+    const smile = new THREE.Mesh(
+      new THREE.TorusGeometry(0.028, 0.006, 8, 14, Math.PI),
+      new THREE.MeshBasicMaterial({ color: INK_COLOR })
+    );
+    smile.rotation.z = Math.PI;
+    smile.position.set(0, -0.056, 0.194);
+    headPivot.add(smile);
+  }
+
+  const tongueGroup = new THREE.Group();
+  tongueGroup.visible = false;
+  tongueGroup.position.set(0, -0.072, 0.195);
+  const tongueMesh = createOutlinedToonMesh(
+    new THREE.SphereGeometry(0.022, 10, 10),
+    '#fb7185',
+    gradientMap,
+    1.07,
+    false
+  );
+  tongueMesh.scale.set(1.0, 1.1, 0.55);
+  tongueGroup.add(tongueMesh);
+  headPivot.add(tongueGroup);
+
+  // Hollow sleek glasses
+  if (cfg.hasGlasses) {
+    const glasses = buildSleekGlasses(cfg.glassesColor);
+    glasses.position.set(0, 0.015, 0.218);
+    headPivot.add(glasses);
+  }
+
+  const setExpression = (expr: Exclude<NailongExpression, 'auto'>): void => {
+    eyeL.visible = true;
+    eyeR.visible = true;
+    eyeL.scale.set(1, 1, 1);
+    eyeR.scale.set(1, 1, 1);
+    winkArc.visible = false;
+    happyEyesGroup.visible = false;
+    tongueGroup.visible = false;
+
+    if (expr === 'happy' || expr === 'hearts' || expr === 'starry') {
+      eyeL.visible = false;
+      eyeR.visible = false;
+      happyEyesGroup.visible = true;
+    } else if (expr === 'smug' || isCole) {
+      eyeL.visible = false;
+      winkArc.visible = true;
+    } else if (expr === 'bleh') {
+      tongueGroup.visible = true;
+    } else if (expr === 'sleepy') {
+      eyeL.scale.y = 0.25;
+      eyeR.scale.y = 0.25;
+    }
+  };
+
+  if (isCole) {
+    setExpression('smug');
+  }
+
+  const headAttach = new THREE.Group();
+  headAttach.position.set(0, 0.21, 0);
+  headPivot.add(headAttach);
+
+  const neckAttach = new THREE.Group();
+  neckAttach.position.set(0, 0.15, 0.04);
+  bodyPivot.add(neckAttach);
+
+  const mouthAttach = new THREE.Group();
+  mouthAttach.position.set(0, -0.06, 0.21);
+  headPivot.add(mouthAttach);
+
+  return {
+    kind: 'human',
+    root,
+    bodyPivot,
+    headPivot,
+    earL,
+    earR,
+    legFL,
+    legFR,
+    legBL,
+    legBR,
+    tailPivot,
+    armL,
+    armR,
+    eyeL,
+    eyeR,
+    happyEyesGroup,
+    tongueGroup,
+    headAttach,
+    neckAttach,
+    mouthAttach,
+    hitProxy,
+    setExpression,
+  };
+}

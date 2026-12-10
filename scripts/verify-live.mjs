@@ -194,6 +194,31 @@ try {
   await page.getByRole('button', { name: /^Clear$/i }).click();
   await page.waitForTimeout(200);
 
+  // 5b. Couple Skits: Hold Hands (hands clasp) & Cozy Hug (close embrace)
+  await page.getByRole('button', { name: /^Couple$/i }).click();
+  await page.getByRole('button', { name: /Hold Hands/i }).click();
+  await page.waitForTimeout(1500);
+  const dbgHold = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
+  if (
+    dbgHold.coupleHandDist === null ||
+    dbgHold.coupleHandDist >= 0.14 ||
+    dbgHold.coupleBodyDist === null ||
+    dbgHold.coupleBodyDist >= 0.64
+  ) {
+    throw new Error(
+      `Hold Hands did not clasp hands cleanly: handDist=${dbgHold.coupleHandDist}, bodyDist=${dbgHold.coupleBodyDist}`
+    );
+  }
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v24-01-hold-hands.png` });
+
+  await page.getByRole('button', { name: /Cozy Hug/i }).click();
+  await page.waitForTimeout(1500);
+  const dbgHug = await page.evaluate(() => window.__PETPEEVE_DEBUG__());
+  if (dbgHug.coupleBodyDist === null || dbgHug.coupleBodyDist >= 0.46) {
+    throw new Error(`Cozy Hug did not embrace closely: bodyDist=${dbgHug.coupleBodyDist}`);
+  }
+  await page.screenshot({ path: `${SCREENSHOT_DIR}/v24-02-cozy-hug.png` });
+
   // 6. Spam Tap & Recall Anti-Float Check + Attached Dog Legs Check
   await page.getByRole('button', { name: /^Toys$/i }).click();
   let maxRootY = 0;
@@ -340,6 +365,8 @@ try {
 
   console.log('V2.2 FULL VERIFICATION PASSED:', {
     camRecovered,
+    holdHandsDist: dbgHold.coupleHandDist?.toFixed(3),
+    hugBodyDist: dbgHug.coupleBodyDist?.toFixed(3),
     maxRootY: maxRootY.toFixed(3),
     sawThrown,
     sawCarried,

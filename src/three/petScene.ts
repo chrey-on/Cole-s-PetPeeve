@@ -208,6 +208,8 @@ export class PetSceneManager {
         heldPropCount: number;
         ballPhase: string | null;
         activeExpression: NailongExpression;
+        coupleHandDist: number | null;
+        coupleBodyDist: number | null;
         characters: {
           id: string;
           kind: string;
@@ -259,6 +261,24 @@ export class PetSceneManager {
           if (d < minDist) minDist = d;
         }
       }
+
+      let coupleHandDist: number | null = null;
+      let coupleBodyDist: number | null = null;
+      const youCtrl = this.characters.get('you');
+      const coleCtrl = this.characters.get('cole');
+      if (youCtrl && coleCtrl && youCtrl.root.visible && coleCtrl.root.visible) {
+        coupleBodyDist = Math.hypot(
+          youCtrl.root.position.x - coleCtrl.root.position.x,
+          youCtrl.root.position.z - coleCtrl.root.position.z
+        );
+        if (youCtrl.rig.armR && coleCtrl.rig.armL) {
+          this.scene.updateMatrixWorld(true);
+          const handYou = youCtrl.rig.armR.localToWorld(new THREE.Vector3(0.026, -0.158, 0.01));
+          const handCole = coleCtrl.rig.armL.localToWorld(new THREE.Vector3(-0.026, -0.158, 0.01));
+          coupleHandDist = handYou.distanceTo(handCole);
+        }
+      }
+
       return {
         virtualTilt: this.virtualTilt,
         worldPos: { x: this.worldGroup.position.x, y: this.worldGroup.position.y },
@@ -266,6 +286,8 @@ export class PetSceneManager {
         heldPropCount,
         ballPhase: this.activeBall?.phase ?? null,
         activeExpression: this.activeExpression,
+        coupleHandDist,
+        coupleBodyDist,
         characters: chars,
         minPairwiseDist: chars.length < 2 ? 999 : minDist,
       };
@@ -569,10 +591,34 @@ export class PetSceneManager {
     if (!you || !cole) return;
 
     this.isCoupleHugging = skit === 'hug' || skit === 'kiss';
-    const gap = this.isCoupleHugging ? 0.24 : 0.36;
-    you.triggerSkit(skit, -gap, 0.15);
-    cole.triggerSkit(skit, gap, 0.15);
+    const gap =
+      skit === 'hug' ? 0.195 : skit === 'hold_hands' ? 0.28 : skit === 'kiss' ? 0.27 : 0.34;
+    const stageZ = 0.22;
+    you.triggerSkit(skit, -gap, stageZ);
+    cole.triggerSkit(skit, gap, stageZ);
     soundEngine.playPetChime();
+
+    // Politely move other active characters to back side spots so Ian & Cole stay front-and-center
+    const others = this.getActiveControllers().filter((c) => c !== you && c !== cole);
+    const otherGoals: { ctrl: DogController; x: number; z: number }[] = [];
+    others.forEach((ctrl, idx) => {
+      const side = idx % 2 === 0 ? -1 : 1;
+      const inFrontOrCenter =
+        ctrl.root.position.z > -0.22 || Math.abs(ctrl.root.position.x) < 0.72;
+      if (inFrontOrCenter) {
+        const dest = this.clampFloorTarget(side * (0.76 + Math.floor(idx / 2) * 0.24), -0.45);
+        otherGoals.push({ ctrl, x: dest.x, z: dest.z });
+      }
+    });
+    if (otherGoals.length > 0) {
+      this.deconflictTargets(otherGoals, 0.54);
+      otherGoals.forEach((g) => {
+        g.ctrl.targetX = g.x;
+        g.ctrl.targetZ = g.z;
+        g.ctrl.state = 'walk';
+        g.ctrl.stateTimer = 3.0;
+      });
+    }
 
     if (this.isCoupleHugging) {
       for (let i = 0; i < 4; i++) {
@@ -589,6 +635,8 @@ export class PetSceneManager {
         });
       }
       this.emitBurst(new THREE.Vector3(0, 0.65, 0.2), '💕', '#fb7185');
+    } else if (skit === 'hold_hands') {
+      this.emitBurst(new THREE.Vector3(0, 0.42, 0.2), '💕', '#fb7185');
     }
   }
 
@@ -1026,6 +1074,14 @@ export class PetSceneManager {
     const isCouplePair = (a: DogController, b: DogController) =>
       (a.id === 'you' && b.id === 'cole') || (a.id === 'cole' && b.id === 'you');
 
+    const youCtrl = this.characters.get('you');
+    const coleCtrl = this.characters.get('cole');
+    const activeCoupleSkit =
+      youCtrl && coleCtrl && youCtrl.getActiveSkit() === coleCtrl.getActiveSkit()
+        ? youCtrl.getActiveSkit()
+        : null;
+    this.isCoupleHugging = activeCoupleSkit === 'hug' || activeCoupleSkit === 'kiss';
+
     for (let iter = 0; iter < 2; iter++) {
       for (let i = 0; i < active.length; i++) {
         for (let j = i + 1; j < active.length; j++) {
@@ -1033,7 +1089,11 @@ export class PetSceneManager {
           const ctrlB = active[j];
           const a = ctrlA.root.position;
           const b = ctrlB.root.position;
-          const minDist = this.isCoupleHugging && isCouplePair(ctrlA, ctrlB) ? 0.34 : 0.50;
+          let minDist = 0.5;
+          if (isCouplePair(ctrlA, ctrlB)) {
+            if (activeCoupleSkit === 'hug') minDist = 0.38;
+            else if (activeCoupleSkit === 'hold_hands' || activeCoupleSkit === 'kiss') minDist = 0.48;
+          }
 
           let dx = b.x - a.x;
           let dz = b.z - a.z;

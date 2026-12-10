@@ -91,6 +91,10 @@ export class DogController {
     return this.isWalking;
   }
 
+  public getActiveSkit(): CoupleSkitId | null {
+    return this.state === 'skit' ? this.activeSkit : null;
+  }
+
   public getSpeed(): number {
     return Math.hypot(this.vx, this.vz);
   }
@@ -219,7 +223,7 @@ export class DogController {
     this.targetX = clamped.x;
     this.targetZ = clamped.z;
     this.state = 'skit';
-    this.stateTimer = 4.2;
+    this.stateTimer = 6.0;
     if (skit === 'jump_wave') {
       this.tryHop(2.7);
     }
@@ -453,12 +457,13 @@ export class DogController {
         const watchYaw = Math.atan2(wx, wz) * 0.65;
         this.root.rotation.y = lerpAngle(this.root.rotation.y, watchYaw, 1 - Math.exp(-6.0 * dt), dt);
       } else {
-        const faceYaw =
-          this.state === 'skit' && this.activeSkit === 'hug'
-            ? this.id === 'you'
-              ? 0.35
-              : -0.35
-            : 0;
+        let faceYaw = 0;
+        if (this.state === 'skit') {
+          const sign = this.id === 'you' ? 1 : -1;
+          if (this.activeSkit === 'hug') faceYaw = sign * 0.42;
+          else if (this.activeSkit === 'kiss') faceYaw = sign * 0.48;
+          else if (this.activeSkit === 'hold_hands') faceYaw = sign * 0.14;
+        }
         this.root.rotation.y = lerpAngle(this.root.rotation.y, faceYaw, 1 - Math.exp(-6.5 * dt), dt);
       }
     }
@@ -500,6 +505,8 @@ export class DogController {
       resolvedExpr = 'pout';
     } else if (this.state === 'skit' && (this.activeSkit === 'hug' || this.activeSkit === 'kiss')) {
       resolvedExpr = 'hearts';
+    } else if (this.state === 'skit' && (this.activeSkit === 'hold_hands' || this.activeSkit === 'jump_wave')) {
+      resolvedExpr = 'happy';
     } else if (this.state === 'skit' && this.activeSkit === 'tease') {
       resolvedExpr = 'bleh';
     } else if (this.state === 'wiggle' || isHappyExpr) {
@@ -549,6 +556,8 @@ export class DogController {
       bodyPitch = -0.18;
     } else if (this.state === 'munch') {
       bodyPitch = 0.24 + Math.sin(this.elapsed * 20) * 0.09;
+    } else if (this.state === 'skit' && this.activeSkit === 'hug') {
+      bodyRoll = (this.id === 'you' ? -0.06 : 0.06) + Math.sin(this.elapsed * 3.2) * 0.025;
     } else if (moveBlend > 0.05) {
       rootBounceY = Math.abs(Math.sin(this.walkCycle)) * 0.03 * moveBlend;
     }
@@ -575,6 +584,8 @@ export class DogController {
     if (this.rig.armL && this.rig.armR) {
       const isDragon = this.rig.kind === 'dragon';
       const holdingProp = this.heldPropGroup !== null;
+      const inCoupleEmbrace =
+        this.state === 'skit' && (this.activeSkit === 'hug' || this.activeSkit === 'hold_hands');
 
       if (
         this.state === 'dance' ||
@@ -585,18 +596,53 @@ export class DogController {
         const base = isDragon ? 0.55 : 0.7;
         const amp = isDragon ? 0.25 : 0.35;
         this.rig.armL.rotation.z = -base + Math.sin(this.elapsed * 11) * amp;
+        this.rig.armL.rotation.x = THREE.MathUtils.lerp(this.rig.armL.rotation.x, 0, dt * 8);
         if (!holdingProp) {
           this.rig.armR.rotation.z = base - Math.sin(this.elapsed * 11) * amp;
           this.rig.armR.rotation.x = 0;
         }
-      } else if (this.state === 'skit' && (this.activeSkit === 'hug' || this.activeSkit === 'hold_hands')) {
-        this.rig.armL.rotation.z = this.id === 'you' ? 0.08 : -0.55;
-        if (!holdingProp) {
-          this.rig.armR.rotation.z = this.id === 'you' ? 0.55 : -0.08;
-          this.rig.armR.rotation.x = 0;
+      } else if (this.state === 'skit' && this.activeSkit === 'hold_hands') {
+        const sway = Math.sin(this.elapsed * 4.5) * 0.05;
+        if (this.id === 'you') {
+          this.rig.armR.rotation.z = THREE.MathUtils.lerp(this.rig.armR.rotation.z, 0.92 + sway, dt * 10);
+          this.rig.armR.rotation.x = THREE.MathUtils.lerp(this.rig.armR.rotation.x, -0.12, dt * 10);
+          this.rig.armL.rotation.z = THREE.MathUtils.lerp(this.rig.armL.rotation.z, -0.12, dt * 10);
+          this.rig.armL.rotation.x = THREE.MathUtils.lerp(this.rig.armL.rotation.x, 0, dt * 10);
+        } else {
+          this.rig.armL.rotation.z = THREE.MathUtils.lerp(this.rig.armL.rotation.z, -0.92 - sway, dt * 10);
+          this.rig.armL.rotation.x = THREE.MathUtils.lerp(this.rig.armL.rotation.x, -0.12, dt * 10);
+          this.rig.armR.rotation.z = THREE.MathUtils.lerp(this.rig.armR.rotation.z, 0.12, dt * 10);
+          this.rig.armR.rotation.x = THREE.MathUtils.lerp(this.rig.armR.rotation.x, 0, dt * 10);
+        }
+      } else if (this.state === 'skit' && this.activeSkit === 'hug') {
+        if (this.id === 'you') {
+          // Inner arm wraps behind Cole, outer arm wraps warmly across Cole's front
+          this.rig.armR.rotation.z = THREE.MathUtils.lerp(this.rig.armR.rotation.z, 1.05, dt * 10);
+          this.rig.armR.rotation.x = THREE.MathUtils.lerp(this.rig.armR.rotation.x, 0.38, dt * 10);
+          this.rig.armL.rotation.x = THREE.MathUtils.lerp(this.rig.armL.rotation.x, -1.25, dt * 10);
+          this.rig.armL.rotation.z = THREE.MathUtils.lerp(this.rig.armL.rotation.z, 0.68, dt * 10);
+        } else {
+          // Inner arm wraps behind Ian, outer arm wraps warmly across Ian's front
+          this.rig.armL.rotation.z = THREE.MathUtils.lerp(this.rig.armL.rotation.z, -1.05, dt * 10);
+          this.rig.armL.rotation.x = THREE.MathUtils.lerp(this.rig.armL.rotation.x, 0.38, dt * 10);
+          this.rig.armR.rotation.x = THREE.MathUtils.lerp(this.rig.armR.rotation.x, -1.25, dt * 10);
+          this.rig.armR.rotation.z = THREE.MathUtils.lerp(this.rig.armR.rotation.z, -0.68, dt * 10);
+        }
+      } else if (this.state === 'skit' && this.activeSkit === 'kiss') {
+        if (this.id === 'you') {
+          this.rig.armR.rotation.x = THREE.MathUtils.lerp(this.rig.armR.rotation.x, -0.85, dt * 10);
+          this.rig.armR.rotation.z = THREE.MathUtils.lerp(this.rig.armR.rotation.z, 0.35, dt * 10);
+          this.rig.armL.rotation.z = THREE.MathUtils.lerp(this.rig.armL.rotation.z, -0.1, dt * 10);
+          this.rig.armL.rotation.x = THREE.MathUtils.lerp(this.rig.armL.rotation.x, 0, dt * 10);
+        } else {
+          this.rig.armL.rotation.x = THREE.MathUtils.lerp(this.rig.armL.rotation.x, -0.85, dt * 10);
+          this.rig.armL.rotation.z = THREE.MathUtils.lerp(this.rig.armL.rotation.z, -0.35, dt * 10);
+          this.rig.armR.rotation.z = THREE.MathUtils.lerp(this.rig.armR.rotation.z, 0.1, dt * 10);
+          this.rig.armR.rotation.x = THREE.MathUtils.lerp(this.rig.armR.rotation.x, 0, dt * 10);
         }
       } else if (watching) {
         this.rig.armL.rotation.z = THREE.MathUtils.lerp(this.rig.armL.rotation.z, -0.25, dt * 8);
+        this.rig.armL.rotation.x = THREE.MathUtils.lerp(this.rig.armL.rotation.x, 0, dt * 8);
         if (!holdingProp) {
           this.rig.armR.rotation.z = THREE.MathUtils.lerp(
             this.rig.armR.rotation.z,
@@ -614,7 +660,7 @@ export class DogController {
         }
       }
 
-      if (holdingProp) {
+      if (holdingProp && !inCoupleEmbrace) {
         this.rig.armR.rotation.x = THREE.MathUtils.lerp(this.rig.armR.rotation.x, -0.78, dt * 10);
         this.rig.armR.rotation.z = THREE.MathUtils.lerp(this.rig.armR.rotation.z, 0.22, dt * 10);
         this.rig.handAttach.rotation.x = -this.rig.armR.rotation.x;
@@ -625,9 +671,13 @@ export class DogController {
     const headRoll =
       this.state === 'pose'
         ? 0.24 * this.poseTiltDir
-        : this.state === 'skit' && this.activeSkit === 'tease'
-          ? Math.sin(this.elapsed * 8) * 0.18
-          : Math.sin(this.elapsed * 2.1) * 0.04;
+        : this.state === 'skit' && this.activeSkit === 'hug'
+          ? this.id === 'you'
+            ? -0.1
+            : 0.1
+          : this.state === 'skit' && this.activeSkit === 'tease'
+            ? Math.sin(this.elapsed * 8) * 0.18
+            : Math.sin(this.elapsed * 2.1) * 0.04;
     this.rig.headPivot.rotation.z = THREE.MathUtils.lerp(this.rig.headPivot.rotation.z, headRoll, dt * 8);
     this.rig.headPivot.rotation.x = THREE.MathUtils.lerp(
       this.rig.headPivot.rotation.x,

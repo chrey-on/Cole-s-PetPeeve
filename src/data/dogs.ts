@@ -122,7 +122,7 @@ export const CHARACTER_MAP: Record<CoreCharacterId, CharacterMeta> = {
   nailong: {
     id: 'nailong',
     name: 'Nailong',
-    subtitle: 'Milk Dragon',
+    subtitle: 'Dinosaur',
     emoji: '🦖',
     accentColor: '#facc15',
     kind: 'dragon',

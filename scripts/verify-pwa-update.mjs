@@ -64,8 +64,8 @@ try {
     await Promise.all(regs.map((r) => r.unregister()));
     const keys = await caches.keys();
     await Promise.all(keys.map((k) => caches.delete(k)));
-    const oldCache = await caches.open('coles-petpeeve-v10');
-    await oldCache.put('./', new Response('old-v10-html'));
+    const oldCache = await caches.open('coles-petpeeve-v11');
+    await oldCache.put('./', new Response('old-v11-html'));
     localStorage.setItem(
       'coles_petpeeve_snaps_v1',
       JSON.stringify([{ id: 'seed-snap-1', createdAt: 1700000000000, dataUrl: 'data:image/png;base64,iVBORw0KGgo=' }])
@@ -97,11 +97,11 @@ try {
     };
   });
 
-  if (pwaCheck.keys.includes('coles-petpeeve-v10')) {
-    throw new Error(`Old v10 cache was NOT purged! Keys: ${pwaCheck.keys.join(', ')}`);
+  if (pwaCheck.keys.includes('coles-petpeeve-v11')) {
+    throw new Error(`Old v11 cache was NOT purged! Keys: ${pwaCheck.keys.join(', ')}`);
   }
-  if (!pwaCheck.keys.includes('coles-petpeeve-v11')) {
-    throw new Error(`New v11 cache missing! Keys: ${pwaCheck.keys.join(', ')}`);
+  if (!pwaCheck.keys.includes('coles-petpeeve-v12')) {
+    throw new Error(`New v12 cache missing! Keys: ${pwaCheck.keys.join(', ')}`);
   }
   if (!pwaCheck.snapsRaw || !pwaCheck.snapsRaw.includes('seed-snap-1')) {
     throw new Error('User snaps in localStorage were lost during PWA update!');
